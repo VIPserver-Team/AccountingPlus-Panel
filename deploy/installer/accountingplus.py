@@ -1581,7 +1581,7 @@ UMask=0007
 Nice=19
 CPUWeight=5
 CPUQuota=150%
-MemoryMax=3G
+MemoryMax=4G
 IOSchedulingClass=idle
 TimeoutStartSec=4000
 NoNewPrivileges=true
@@ -1629,9 +1629,9 @@ def signer_fingerprint():
 
 
 def install_builder(config):
-    say('The Android App Builder needs about 3 GB of disk and builds with a 3 GB memory ceiling at the lowest priority.', YELLOW)
+    say('The Android App Builder needs about 3 GB of disk and builds with a 4 GB memory ceiling at the lowest priority.', YELLOW)
     confirm('Install the Android App Builder (OpenJDK from Ubuntu, the Android source kit and offline toolchain from GitHub)?')
-    install_packages(['openjdk-21-jdk-headless', 'unzip'])
+    install_packages(['openjdk-21-jdk-headless', 'openjdk-17-jdk-headless', 'unzip'])          # 21 runs Gradle, 17 is the toolchain some modules ask for
     subprocess.run(['groupadd', '-f', 'apbuild'], check=False)
     if subprocess.run(['id', '-u', 'apbuilder'], capture_output=True).returncode:
         run(['useradd', '--system', '--home-dir', ANDROID, '--shell', '/usr/sbin/nologin', '--gid', 'apbuild', 'apbuilder'])
@@ -1672,6 +1672,7 @@ def install_builder(config):
         keytool(['-genkeypair', '-keystore', str(keys / 'release.p12'), '-storetype', 'PKCS12', '-alias', 'app', '-keyalg', 'RSA', '-keysize', '3072',
                  '-validity', '36500', '-dname', 'CN=AccountingPlus app, O=' + (config['host'] if DOMAIN.fullmatch(config['host']) else 'AccountingPlus')], secret)
         write(keys / 'signing.properties', f'storeFile={keys / "release.p12"}\nstorePassword={secret}\nkeyAlias=app\nkeyPassword={secret}\n', 0o600)
+        (keys / 'release.p12').chmod(0o600)
         say('A new permanent signing key was created for this installation. Back it up now: vip > Export Android Signing Key.', YELLOW)
     run(['chown', '-R', 'apbuilder:apbuild', ANDROID])
     keys.chmod(0o700)

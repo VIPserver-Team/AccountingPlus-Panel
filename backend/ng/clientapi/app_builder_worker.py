@@ -85,14 +85,16 @@ def build(job_file: Path):
         shutil.rmtree(work, ignore_errors=True)
         shutil.copytree(HOME / "kit", work, symlinks=False)
         brand(work, job, (QUEUE / "logo.png").read_bytes())
-        argv = [str(work / "gradlew"), "--offline", "--no-daemon", "--console=plain", "--max-workers=2", ":app:assembleProdRelease",
+        # one 2 GB build JVM with the Kotlin compiler inside it (the project's own 4 GB setting would not fit the service's memory ceiling)
+        argv = [str(work / "gradlew"), "--offline", "--no-daemon", "--console=plain", "--max-workers=2", "-Dorg.gradle.jvmargs=-Xmx2g -XX:+UseParallelGC",
+                "-Pkotlin.compiler.execution.strategy=in-process", ":app:assembleProdRelease",
                 f"-PprebuiltNative={work / 'native'}", "-PbuiltInServers=false", f"-PappPackage={job['package']}",
                 f"-PappVersionName={job['version_name']}", f"-PappVersionCode={job['version_code']}", f"-PaccountingUrl=https://{job['primary']}"]
         if job.get("reserved"):
             argv.append(f"-PaccountingBackupUrl=https://{job['reserved']}")
         env = {"PATH": "/usr/bin:/bin", "HOME": str(HOME), "JAVA_HOME": str(JAVA), "ANDROID_HOME": str(HOME / "sdk"), "ANDROID_SDK_ROOT": str(HOME / "sdk"),
                "GRADLE_USER_HOME": str(HOME / "gradle-home"), "VPNPLUS_SIGNING_PROPERTIES": str(HOME / "keys/signing.properties"),
-               "GRADLE_OPTS": "-Xmx384m", "JAVA_TOOL_OPTIONS": "-XX:+UseSerialGC", "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx1536m"}
+               "GRADLE_OPTS": "-Xmx256m"}
         os.chmod(work / "gradlew", 0o755)
         log = (folder / "build.log").open("w")
         result = subprocess.run(argv, cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=3600, check=False)

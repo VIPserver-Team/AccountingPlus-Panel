@@ -578,4 +578,4 @@ def test_a_reserved_domain_is_recorded_without_dns_and_announced_to_the_app(tmp_
         cli.set_reserved(config, 'panel.example.com')
     units = cli.builder_units()
     service = units['accountingplus-android-builder.service']
-    assert 'User=apbuilder' in service and 'Nice=19' in service and 'MemoryMax=3G' in service and 'ProtectSystem=strict' in service
+    assert 'User=apbuilder' in service and 'Nice=19' in service and 'MemoryMax=4G' in service and 'ProtectSystem=strict' in service
