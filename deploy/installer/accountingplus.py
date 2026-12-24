@@ -51,6 +51,9 @@ PACKAGES = ['acl', 'python3.12', 'python3.12-venv', 'postgresql-16', 'postgresql
             'nginx', 'freeradius', 'freeradius-utils', 'freeradius-postgresql', 'ca-certificates', 'curl', 'certbot']
 WIREGUARD_PACKAGES = ['iproute2', 'wireguard-tools']
 GITHUB_REPO = 'VIPserver-Team/AccountingPlus-Panel'
+ANDROID = Path('/var/lib/accountingplus-android')           # the optional Android App Builder: kit, offline toolchain, signing key, work area
+ANDROID_TAG = 'android-builder-1'                           # the GitHub release that holds the Android source kit and its offline toolchain
+BUILDER = 'accountingplus-android-builder'
 LOG = Path('/var/log/accountingplus-install.log')
 _TTY = sys.stdout.isatty()
 GREEN, YELLOW, RED, CYAN, MAGENTA, BOLD, RESET = (('\033[32m', '\033[33m', '\033[31m', '\033[36m', '\033[35m', '\033[1m', '\033[0m')
@@ -115,6 +118,18 @@ def load():
 
 def save(config):
     write(META / 'installation.json', json.dumps(config, indent=2) + '\n')
+    publish_domains(config)
+
+
+def publish_domains(config):
+    """The domains the panel announces to the app (GET /api/client/v1/endpoints). The reserved domain is listed without DNS or SSL: the app
+    tries it only when every other address fails, and it becomes reachable when it is activated here."""
+    if not STATE.is_dir():
+        return
+    primary = config['host'] if config.get('ssl') and DOMAIN.fullmatch(config['host']) else ''
+    data = {'primary': primary, 'backup': config.get('backup_host') or '', 'reserved': config.get('reserved_host') or ''}
+    write(STATE / 'domains.json', json.dumps(data) + '\n', 0o644)
+    subprocess.run(['chown', 'accountingplus:accountingplus', str(STATE / 'domains.json')], capture_output=True)
 
 
 def host(value):
@@ -1003,7 +1018,7 @@ def backup(config, *, keep_stopped=False):
         write(destination / 'database.dump', run(['runuser', '-u', 'postgres', '--', 'pg_dump', '-Fc', '--no-owner', '--no-acl', 'accountingplus']))
         run(['pg_restore', '--list', destination / 'database.dump'])
         with tarfile.open(destination / 'configuration.tar.gz', 'w:gz') as archive:
-            for path in (ETC, STATE, Path('/etc/letsencrypt'), SITE):
+            for path in (ETC, STATE, Path('/etc/letsencrypt'), SITE, ANDROID / 'keys'):
                 if path.exists():
                     archive.add(path, arcname=str(path).lstrip('/'), recursive=True)
         os.chmod(destination / 'configuration.tar.gz', 0o600)
@@ -1041,7 +1056,8 @@ def validate_configuration_archive(path):
             if name.is_absolute() or '..' in name.parts or not (member.isfile() or member.isdir() or member.issym()):
                 raise Error('Unsafe backup member.')
             if not any(name == Path(p) or Path(p) in name.parents for p in
-                       ('etc/vpnplus-nextgen', 'var/lib/vpnplus-nextgen', 'etc/letsencrypt', 'etc/nginx/sites-available/accountingplus')):
+                       ('etc/vpnplus-nextgen', 'var/lib/vpnplus-nextgen', 'etc/letsencrypt', 'etc/nginx/sites-available/accountingplus',
+                        'var/lib/accountingplus-android/keys')):
                 raise Error('Backup contains an unexpected path.')
             if member.issym():
                 target = Path(os.path.normpath(str(name.parent / member.linkname)))
@@ -1511,7 +1527,8 @@ def header(config):
     print(CYAN + '╔' + '═' * 46 + '╗\n║' + f'{BOLD}{MAGENTA}AccountingPlus — VIPServer Team{RESET}{CYAN}'.center(46 + len(BOLD + MAGENTA + RESET + CYAN)) + '║\n╚' + '═' * 46 + '╝' + RESET)
     say('\n───── Server Information ─────────────────────', YELLOW)
     for label, value in (('OS', f"{info.get('PRETTY_NAME')} ({platform.machine()})"), ('IPv4', server_ipv4() or '-'), ('IPv6', v6),
-                         ('Primary Domain', config['host']), ('Backup Domain', config.get('backup_host') or '-'), ('Panel URL', url(config)),
+                         ('Primary Domain', config['host']), ('Backup Domain', config.get('backup_host') or '-'),
+                         ('Reserved Domain', (config.get('reserved_host') + ' (not active)') if config.get('reserved_host') else '-'), ('Panel URL', url(config)),
                          ('Admin Username', config.get('owner', '-')), ('Version', config.get('version') or '-'), ('Latest on GitHub', latest),
                          ('Schema', config.get('schema', '-')), ('Commit', config.get('commit', '')[:12]),
                          ('SSL Status', f"Active, {found['days']} days left" if found else 'Not enabled'),
@@ -1524,6 +1541,192 @@ def header(config):
               f"{(int(memory['MemTotal']) - int(memory['MemAvailable'])) * 100 // int(memory['MemTotal'])}% / {disk.used * 100 // disk.total}%")
 
 
+def set_reserved(config, value):
+    """Only recorded: a reserved domain needs no DNS record and no certificate until it is activated."""
+    value = host(value) if value else ''
+    if value and (not DOMAIN.fullmatch(value) or value in names(config)):
+        raise Error('Enter a domain name that is not already the primary or the active backup domain.')
+    save(dict(config, reserved_host=value))
+    say(f'Reserved domain {"recorded: " + value if value else "removed"}. The app learns it at its next refresh; it is tried only when every other address fails.')
+
+
+def activate_reserved(config):
+    value = config.get('reserved_host')
+    if not value:
+        raise Error('No reserved domain is recorded (vip > Set Reserved Domain).')
+    say(f'Activating {value}: its A record must point to this server now.', YELLOW)
+    set_backup_domain(config, value)                   # DNS check, one certificate for every name, nginx, health
+
+
+def promote_reserved(config):
+    value = config.get('reserved_host') or config.get('backup_host')
+    if not value or not config.get('ssl'):
+        raise Error('Promotion needs SSL and a reserved or backup domain.')
+    keep = ask(f"Keep {config['host']} as the backup domain? [y/N]:").lower() == 'y'
+    ssl(dict(config, backup_host=config['host'] if keep else '', reserved_host=''), value)
+    say(f'{value} is now the primary domain. Record a new reserved domain with vip > Set Reserved Domain.', YELLOW)
+
+
+def builder_units():
+    python = ROOT / 'current/.venv/bin/python'
+    service = f"""[Unit]
+Description=AccountingPlus Android App Builder (one queued build)
+[Service]
+Type=oneshot
+User=apbuilder
+Group=apbuild
+UMask=0007
+Nice=19
+CPUWeight=5
+CPUQuota=150%
+MemoryMax=3G
+IOSchedulingClass=idle
+TimeoutStartSec=4000
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths={ANDROID} {STATE}/app-builder
+ExecStart={python} {ROOT}/current/backend/ng/clientapi/app_builder_worker.py
+"""
+    path = f"""[Unit]
+Description=AccountingPlus Android App Builder queue
+[Path]
+PathExistsGlob={STATE}/app-builder/queue/*.json
+[Install]
+WantedBy=paths.target
+"""
+    return {BUILDER + '.service': service, BUILDER + '.path': path}
+
+
+def release_asset(item, name, folder, expected=None):
+    asset = next((a for a in item['assets'] if a['name'] == name), None)
+    if asset is None:
+        raise Error(f'The release has no {name}.')
+    target = Path(folder) / name
+    with urllib.request.urlopen(urllib.request.Request(asset['browser_download_url'], headers={'User-Agent': 'AccountingPlus-vip'}), timeout=600) as answer, target.open('wb') as out:
+        shutil.copyfileobj(answer, out)
+    got = digest(target)
+    if (asset.get('digest') and asset['digest'] != 'sha256:' + got) or (expected and expected != got):
+        raise Error(f'{name}: checksum mismatch; nothing was installed.')
+    return target
+
+
+def keytool(args, secret):
+    """keytool with the password in a private file, never on the command line or in a prompt."""
+    with tempfile.TemporaryDirectory() as folder:
+        pw = Path(folder) / 'pw'
+        write(pw, secret, 0o600)
+        return run(['keytool', *args, '-storepass:file', pw, *(['-keypass:file', pw] if '-genkeypair' in args else [])]).decode()
+
+
+def signer_fingerprint():
+    props = dict(line.split('=', 1) for line in (ANDROID / 'keys/signing.properties').read_text().splitlines() if '=' in line)
+    text = keytool(['-list', '-v', '-keystore', props['storeFile'], '-storetype', 'PKCS12', '-alias', props['keyAlias']], props['storePassword'])
+    return re.search(r'SHA256:\s*([0-9A-F:]+)', text).group(1)
+
+
+def install_builder(config):
+    say('The Android App Builder needs about 3 GB of disk and builds with a 3 GB memory ceiling at the lowest priority.', YELLOW)
+    confirm('Install the Android App Builder (OpenJDK from Ubuntu, the Android source kit and offline toolchain from GitHub)?')
+    install_packages(['openjdk-21-jdk-headless', 'unzip'])
+    subprocess.run(['groupadd', '-f', 'apbuild'], check=False)
+    if subprocess.run(['id', '-u', 'apbuilder'], capture_output=True).returncode:
+        run(['useradd', '--system', '--home-dir', ANDROID, '--shell', '/usr/sbin/nologin', '--gid', 'apbuild', 'apbuilder'])
+    run(['usermod', '-aG', 'apbuild', 'accountingplus'])
+    for path in (ANDROID, ANDROID / 'keys', ANDROID / 'work'):
+        path.mkdir(mode=0o750, parents=True, exist_ok=True)
+    (ANDROID / 'keys').chmod(0o700)
+    spool = STATE / 'app-builder'
+    for path in (spool, spool / 'queue', spool / 'builds'):
+        path.mkdir(exist_ok=True)
+        run(['chown', 'accountingplus:apbuild', path])
+        path.chmod(0o2770)
+    run(['chgrp', 'apbuild', STATE])
+    STATE.chmod(0o710)                                         # the worker may pass through to its spool; every other folder inside stays private
+    item = release_for(ANDROID_TAG)
+    with tempfile.TemporaryDirectory(prefix='accountingplus-android-', dir='/var/tmp') as folder:
+        sums = release_asset(item, 'SHA256SUMS', folder)
+        listed = dict(reversed(line.split()) for line in sums.read_text().splitlines() if line.strip())
+        kit_name = next(name for name in listed if name.startswith('accountingplus-android-kit-'))
+        tool_name = f'accountingplus-android-toolchain-{ANDROID_TAG}.tar.gz'
+        say('Downloading the Android source kit and the offline toolchain (about 1.5 GB)...', CYAN)
+        kit = release_asset(item, kit_name, folder, listed[kit_name])
+        tool_sum = release_asset(item, tool_name + '.sha256', folder).read_text().split()[0]
+        tools = release_asset(item, tool_name, folder, tool_sum)
+        for name, source in (('kit', kit), ('toolchain', tools)):
+            target = ANDROID / name
+            shutil.rmtree(target, ignore_errors=True)
+            target.mkdir()
+            with tarfile.open(source) as archive:
+                archive.extractall(target, filter='data')
+        for name in ('sdk', 'gradle-home'):
+            shutil.rmtree(ANDROID / name, ignore_errors=True)
+            os.replace(ANDROID / 'toolchain' / name, ANDROID / name)
+        shutil.rmtree(ANDROID / 'toolchain', ignore_errors=True)
+    keys = ANDROID / 'keys'
+    if not (keys / 'release.p12').exists():
+        secret = secrets.token_urlsafe(24)
+        keytool(['-genkeypair', '-keystore', str(keys / 'release.p12'), '-storetype', 'PKCS12', '-alias', 'app', '-keyalg', 'RSA', '-keysize', '3072',
+                 '-validity', '36500', '-dname', 'CN=AccountingPlus app, O=' + (config['host'] if DOMAIN.fullmatch(config['host']) else 'AccountingPlus')], secret)
+        write(keys / 'signing.properties', f'storeFile={keys / "release.p12"}\nstorePassword={secret}\nkeyAlias=app\nkeyPassword={secret}\n', 0o600)
+        say('A new permanent signing key was created for this installation. Back it up now: vip > Export Android Signing Key.', YELLOW)
+    run(['chown', '-R', 'apbuilder:apbuild', ANDROID])
+    keys.chmod(0o700)
+    for name, content in builder_units().items():
+        write(UNIT_DIR / name, content, 0o644)
+    run(['systemctl', 'daemon-reload'])
+    run(['systemctl', 'enable', '--now', BUILDER + '.path'])
+    kit_info = json.loads((ANDROID / 'kit/KIT.json').read_text())
+    write(ANDROID / 'READY.json', json.dumps({'kit': kit_info.get('version_name'), 'kit_commit': kit_info.get('commit'), 'toolchain': ANDROID_TAG,
+                                             'signer_sha256': signer_fingerprint(), 'installed_at': dt.datetime.now(dt.timezone.utc).isoformat()}) + '\n', 0o644)
+    run(['systemctl', 'restart', UNIT])                       # the API joins the builder group
+    wait_api()
+    say('Android App Builder installed: panel > Settings > Android App Builder.')
+
+
+def export_signing_key():
+    keys = ANDROID / 'keys'
+    if not (keys / 'release.p12').exists():
+        raise Error('No signing key yet (install the Android App Builder first).')
+    target = Path('/root') / ('accountingplus-android-signing-' + dt.datetime.now().strftime('%Y%m%d-%H%M%S') + '.tar')
+    with tarfile.open(target, 'w') as archive:
+        for name in ('release.p12', 'signing.properties'):
+            archive.add(keys / name, arcname=name)
+    target.chmod(0o600)
+    say(f'Signing key exported to {target} (root only). Keep a copy off this server: without this key no later app can update the installed one.', YELLOW)
+
+
+def import_signing_key():
+    path = Path(ask('Path of the keystore to import (PKCS12 .p12 or a file made by Export Android Signing Key):'))
+    keys = ANDROID / 'keys'
+    if not keys.is_dir():
+        raise Error('Install the Android App Builder first.')
+    if path.suffix == '.tar':
+        with tarfile.open(path) as archive, tempfile.TemporaryDirectory() as folder:
+            archive.extractall(folder, members=[m for m in archive.getmembers() if m.name in {'release.p12', 'signing.properties'} and m.isfile()], filter='data')
+            props = dict(line.split('=', 1) for line in Path(folder, 'signing.properties').read_text().splitlines() if '=' in line)
+            store, alias, secret = Path(folder, 'release.p12').read_bytes(), props['keyAlias'], props['storePassword']
+    else:
+        store, alias, secret = path.read_bytes(), ask('Key alias:'), getpass.getpass('Keystore password: ')
+    probe = Path(tempfile.mkdtemp()) / 'probe.p12'
+    probe.write_bytes(store)
+    try:
+        keytool(['-list', '-keystore', str(probe), '-storetype', 'PKCS12', '-alias', alias], secret)
+    finally:
+        shutil.rmtree(probe.parent, ignore_errors=True)
+    confirm('Replace this installation\'s signing key? Apps signed with the old key can no longer be updated by new builds.')
+    for name in ('release.p12', 'signing.properties'):
+        if (keys / name).exists():
+            os.replace(keys / name, keys / (name + '.previous'))
+    write(keys / 'release.p12', store, 0o600)
+    write(keys / 'signing.properties', f'storeFile={keys / "release.p12"}\nstorePassword={secret}\nkeyAlias={alias}\nkeyPassword={secret}\n', 0o600)
+    run(['chown', '-R', 'apbuilder:apbuild', keys])
+    ready = json.loads((ANDROID / 'READY.json').read_text())
+    write(ANDROID / 'READY.json', json.dumps(dict(ready, signer_sha256=signer_fingerprint())) + '\n', 0o644)
+    say('Signing key imported.')
+
+
 MENU = (
     ('Panel Management', (('1', 'Update AccountingPlus'), ('2', 'Install Specific Version'), ('3', 'Check for Updates'),
                           ('4', 'Start Services'), ('5', 'Stop Services'), ('6', 'Restart Services'), ('7', 'Check Service Status'),
@@ -1531,7 +1734,10 @@ MENU = (
     ('Domain & SSL Management', (('9', 'Change Primary Domain'), ('10', 'Set / Remove Backup Domain'), ('11', 'Install SSL Certificate'),
                                  ('12', 'Renew SSL Certificate'), ('13', 'Check SSL Status'), ('14', 'Enable SSL Auto Renewal'),
                                  ('15', 'Disable SSL Auto Renewal'))),
+    ('Reserved Domain (for the app when the primary is blocked)', (('21', 'Set Reserved Domain (no DNS needed)'), ('22', 'Activate Reserved Domain (DNS + SSL)'),
+                                                                   ('23', 'Promote Reserved Domain to Primary'))),
     ('Backup & Restore', (('16', 'Create Backup'), ('17', 'Restore Backup / Roll Back Version'), ('18', 'List Backups'))),
+    ('Android App Builder', (('24', 'Install / Update Android App Builder'), ('25', 'Export Android Signing Key'), ('26', 'Import Android Signing Key'))),
     ('Service Management', (('20', 'Manage One Service (start/stop/restart/logs)'),)),
     ('System Utilities', (('27', 'View System Information'), ('28', 'View API Logs'), ('29', 'Run Health Check'),
                           ('30', 'Change Web Port'), ('32', 'Repair Installation'), ('33', 'Uninstall AccountingPlus'))),
@@ -1560,6 +1766,8 @@ def menu():
             '11': lambda: ssl(config, None if DOMAIN.fullmatch(config['host']) else ask('Domain for the panel:')), '12': lambda: manage_command(config, 'renew'), '13': lambda: ssl_status(config),
             '14': lambda: set_renewal(True), '15': lambda: set_renewal(False), '16': lambda: backup(config), '17': lambda: restore_menu(config),
             '18': list_backups, '20': lambda: services_menu(unit_list()), '27': system_info,
+            '21': lambda: set_reserved(config, ask('Reserved domain (Enter to remove it):')), '22': lambda: activate_reserved(config),
+            '23': lambda: promote_reserved(config), '24': lambda: install_builder(config), '25': export_signing_key, '26': import_signing_key,
             '28': lambda: subprocess.run(['journalctl', '-u', UNIT, '-n', '80', '--no-pager'], check=False),
             '29': lambda: say(json.dumps(health(config), indent=2)), '30': lambda: change_web(config, dict(config, port=input('New public web port: '))),
             '32': lambda: repair(config), '33': lambda: uninstall(config),

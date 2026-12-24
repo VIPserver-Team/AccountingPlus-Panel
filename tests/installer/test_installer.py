@@ -563,3 +563,19 @@ def test_a_release_is_downloaded_only_when_github_and_sha256sums_agree(tmp_path,
         else:
             with pytest.raises(cli.Error, match='disagree'):
                 cli.download_release(item, tmp_path)
+
+
+def test_a_reserved_domain_is_recorded_without_dns_and_announced_to_the_app(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, 'META', tmp_path / 'meta')
+    monkeypatch.setattr(cli, 'STATE', tmp_path / 'state')
+    (tmp_path / 'state').mkdir()
+    monkeypatch.setattr(cli.socket, 'getaddrinfo', lambda *a: (_ for _ in ()).throw(AssertionError('no DNS lookup for a reserved domain')))
+    config = dict(host='panel.example.com', backup_host='', port=443, ssl=True)
+    cli.set_reserved(config, 'spare.example.org')
+    assert json.loads((tmp_path / 'state/domains.json').read_text()) == {'primary': 'panel.example.com', 'backup': '', 'reserved': 'spare.example.org'}
+    assert cli.load()['reserved_host'] == 'spare.example.org'
+    with pytest.raises(cli.Error):
+        cli.set_reserved(config, 'panel.example.com')
+    units = cli.builder_units()
+    service = units['accountingplus-android-builder.service']
+    assert 'User=apbuilder' in service and 'Nice=19' in service and 'MemoryMax=3G' in service and 'ProtectSystem=strict' in service

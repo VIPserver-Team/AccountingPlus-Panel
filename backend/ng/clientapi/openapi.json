@@ -1624,6 +1624,42 @@
           }
         }
       }
+    },
+    "/api/client/v1/endpoints": {
+      "get": {
+        "operationId": "get_endpoints",
+        "security": [],
+        "summary": "The addresses of this Accounting the app keeps: primary first, then an active backup and the reserved domain (which may have no DNS until it is activated).",
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "origins",
+                    "revision"
+                  ],
+                  "properties": {
+                    "origins": {
+                      "type": "array",
+                      "maxItems": 4,
+                      "items": {
+                        "type": "string",
+                        "format": "uri"
+                      }
+                    },
+                    "revision": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

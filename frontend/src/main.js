@@ -74,6 +74,7 @@ const router = createRouter({
     { path: "/app-servers", redirect: { path: "/application", query: { tab: "servers" } } },
     { path: "/audit", component: Audit },
     { path: "/backups", component: Backups },
+    { path: "/app-builder", component: () => import("./views/AppBuilder.vue") },
     { path: "/import", component: Import },
     { path: "/telegram", component: Telegram },
     { path: "/account", component: Account },

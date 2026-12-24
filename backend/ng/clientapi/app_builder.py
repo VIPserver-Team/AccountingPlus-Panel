@@ -71,7 +71,9 @@ class AppBuilder:
                 "has_logo": (self.root / "logo.png").is_file()}
 
     def _write(self, path: Path, data: bytes, mode=0o660):
-        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.parent.is_dir():
+            path.parent.mkdir(parents=True)
+            os.chmod(path.parent, 0o2770)                                  # the builder worker (group apbuild) reads and answers here
         tmp = path.with_name("." + path.name + "." + secrets.token_hex(4))
         tmp.write_bytes(data)
         os.chmod(tmp, mode)
@@ -84,8 +86,11 @@ class AppBuilder:
 
     # ---- what the app reads (no sign-in) ---------------------------------------------------------------------------------------
     def endpoints(self) -> dict:
-        config = self._config()
-        origins = [f"https://{host}" for host in dict.fromkeys(h for h in (config["primary"], config["reserved"]) if h)]
+        """The server's own record (vip) wins: after an activation or a promotion the app learns the new order without a new build. The reserved
+        domain is announced even without DNS: the app tries it only when every other address fails."""
+        found, config = domains(), self._config()
+        hosts = [found.get("primary"), found.get("backup"), found.get("reserved")] if found.get("primary") else [config["primary"], config["reserved"]]
+        origins = [f"https://{host}" for host in dict.fromkeys(h for h in hosts if h)]
         return {"origins": origins, "revision": hashlib.sha256("\n".join(origins).encode()).hexdigest()[:16]}
 
     # ---- the panel page --------------------------------------------------------------------------------------------------------

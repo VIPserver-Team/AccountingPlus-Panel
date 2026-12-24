@@ -18,6 +18,7 @@ import { customerWords } from "./i18nCustomer"
 import { status } from "./i18nStatus"
 import { account } from "./i18nAccount"
 import { agency } from "./i18nAgency"
+import { appBuilder } from "./i18nAppBuilder"
 
 const messages = {
   fa: {
@@ -902,6 +903,8 @@ Object.assign(messages.fa, account.fa)
 Object.assign(messages.en, account.en)
 Object.assign(messages.fa, agency.fa)
 Object.assign(messages.en, agency.en)
+Object.assign(messages.fa, appBuilder.fa)
+Object.assign(messages.en, appBuilder.en)
 Object.assign(messages.fa, systemUpdate.fa)
 Object.assign(messages.en, systemUpdate.en)
 
