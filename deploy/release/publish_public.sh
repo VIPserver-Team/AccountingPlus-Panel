@@ -25,4 +25,4 @@ for item in found:
 sys.exit(1 if found else 0)
 PY
 git -C "$DEST" add -A
-git -C "$DEST" -c user.name="VIPServer Team" -c user.email="noreply@vipserver.team" commit -q -m "$MESSAGE" && git -C "$DEST" log --oneline -1
+git -C "$DEST" -c user.name="VIPServer Team" -c user.email="VIPserver-Team@users.noreply.github.com" commit -q -m "$MESSAGE" && git -C "$DEST" log --oneline -1

@@ -1265,8 +1265,11 @@ def print_row(label, value, color=MAGENTA):
 def github(path, accept='application/vnd.github+json', timeout=20):
     repository = (load().get('repository') if (META / 'installation.json').exists() else None) or GITHUB_REPO
     req = urllib.request.Request(f'https://api.github.com/repos/{repository}{path}', headers={'User-Agent': 'AccountingPlus-vip', 'Accept': accept})
-    with urllib.request.urlopen(req, timeout=timeout) as answer:
-        return json.loads(answer.read(4 * 1024**2))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as answer:
+            return json.loads(answer.read(4 * 1024**2))
+    except (OSError, ValueError):
+        raise Error(f'GitHub ({repository}) could not be reached or has no public releases; check the server\'s Internet access.') from None
 
 
 def releases():
@@ -1493,7 +1496,7 @@ def uninstall(config):
 def header(config):
     try:
         latest = releases()[0]['tag_name']
-    except (OSError, ValueError, IndexError, KeyError):
+    except (Error, IndexError, KeyError):
         latest = 'unavailable'
     info = platform.freedesktop_os_release()
     addresses = local_addresses()
@@ -1503,7 +1506,8 @@ def header(config):
     except Error:
         found = None
     states = {name: service_state(name) for _label, name in unit_list()}
-    running = all(state == 'active' for name, state in states.items() if name != TELEGRAM_VPN)
+    optional = {name for name in TELEGRAM_SERVICES if subprocess.run(['systemctl', 'is-enabled', '--quiet', name], capture_output=True).returncode}
+    running = all(state == 'active' for name, state in states.items() if name not in optional)       # Telegram workers run only after a bot is set up
     print(CYAN + '╔' + '═' * 46 + '╗\n║' + f'{BOLD}{MAGENTA}AccountingPlus — VIPServer Team{RESET}{CYAN}'.center(46 + len(BOLD + MAGENTA + RESET + CYAN)) + '║\n╚' + '═' * 46 + '╝' + RESET)
     say('\n───── Server Information ─────────────────────', YELLOW)
     for label, value in (('OS', f"{info.get('PRETTY_NAME')} ({platform.machine()})"), ('IPv4', server_ipv4() or '-'), ('IPv6', v6),
@@ -1511,8 +1515,9 @@ def header(config):
                          ('Admin Username', config.get('owner', '-')), ('Version', config.get('version') or '-'), ('Latest on GitHub', latest),
                          ('Schema', config.get('schema', '-')), ('Commit', config.get('commit', '')[:12]),
                          ('SSL Status', f"Active, {found['days']} days left" if found else 'Not enabled'),
-                         ('Services', 'Running' if running else 'Attention: ' + ', '.join(n for n, st in states.items() if st != 'active'))):
+                         ('Services', 'Running' if running else 'Attention: ' + ', '.join(n for n, st in states.items() if st != 'active' and n not in optional))):
         print_row(label, value, (RED if label == 'Services' and not running else MAGENTA))
+    states = {name: state for name, state in states.items() if name not in optional}
     memory = dict(re.findall(r'(\w+):\s+(\d+)', Path('/proc/meminfo').read_text()))
     disk = shutil.disk_usage('/')
     print_row('CPU / RAM / Disk', f"load {Path('/proc/loadavg').read_text().split()[0]} / "
