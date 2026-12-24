@@ -1,0 +1,38 @@
+name: Installer validation
+on:
+  push:
+    branches: [codex/accountingplus-installer]
+    paths: ['deploy/installer/**', 'tests/installer/**', 'docs/installer/**', '.github/workflows/installer.yml']
+  pull_request:
+    paths: ['deploy/installer/**', 'tests/installer/**', '.github/workflows/installer.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    # Repository must be private; no deployment credentials or uploaded source artifacts.
+    if: github.event.repository.private == true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Prepare Python
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip download --require-hashes --only-binary=:all: --python-version 3.12 --implementation cp --abi cp312 --platform manylinux2014_x86_64 --platform manylinux_2_28_x86_64 --dest "$RUNNER_TEMP/wheels" -r deploy/installer/requirements.lock
+          .venv/bin/pip install --no-index --find-links "$RUNNER_TEMP/wheels" --require-hashes -r deploy/installer/requirements.lock
+          .venv/bin/pip install --no-deps --no-build-isolation .
+          .venv/bin/pip install 'pytest>=8,<9' 'httpx>=0.27,<1'
+      - name: Focused installer and application regression
+        run: .venv/bin/python -m pytest tests/installer tests/test_migrations.py tests/test_radius_bridge.py tests/test_radius_api.py tests/test_client_api.py tests/test_backup.py tests/test_deploy_plan.py tests/test_deploy_remote.py -q
+      - name: Production frontend and release archive
+        run: |
+          test "$(node -p 'Number(process.versions.node.split(".")[0])')" -ge 22
+          .venv/bin/python deploy/installer/build.py --app-commit "$GITHUB_SHA" --output "$RUNNER_TEMP/accountingplus-candidate"
+      - name: Disposable PostgreSQL application rehearsal
+        env:
+          PYTHONPATH: backend:.
+        run: .venv/bin/python deploy/installer/rehearse_application.py --pg-bin /usr/lib/postgresql/16/bin
+      # No artifact upload: release distribution requires Owner approval and private access verification.

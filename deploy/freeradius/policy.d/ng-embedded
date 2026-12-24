@@ -1,0 +1,9 @@
+# The embedded module receives the packet's VP list. Copy virtual metadata into
+# internal attributes, overwriting any earlier value. Use the exec expansions.
+ng_embedded_packet {
+	update request {
+		&Tmp-String-6 := "%{Packet-Src-IP-Address}"
+		&Tmp-String-7 := "%{Packet-Authentication-Vector}"
+		&Tmp-String-8 := "%{integer:Event-Timestamp}"
+	}
+}

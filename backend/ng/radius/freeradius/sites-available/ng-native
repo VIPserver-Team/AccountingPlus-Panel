@@ -1,0 +1,192 @@
+# AccountingPlus native RADIUS site. Authorization, admission and accounting are PostgreSQL functions (schema ng_radius,
+# backend/ng/radius/native.sql) called through ng_sql. FreeRADIUS verifies PAP and MS-CHAPv2 itself against the NT hash the
+# authorize function returns. A customer the native functions do not handle (the Multi-Login rule is on for them, or the
+# credential row is missing) takes the previous Python path (the ng-exec modules, through the API) for that one request.
+server ng {
+	listen {
+		type = auth
+		ipaddr = *
+		port = 1812
+	}
+	listen {
+		type = acct
+		ipaddr = *
+		port = 1813
+	}
+
+	authorize {
+		if (&EAP-Message) {
+			update control {
+				&Tmp-String-1 := "%{ng_sql:SELECT ng_radius.authorize('%{hex:User-Name}', '%{NAS-IP-Address}', '%{Packet-Src-IP-Address}', 'eap-mschapv2', NULL)}"
+			}
+			if (&control:Tmp-String-1 =~ /^ok:(0x[0-9a-f]{32})$/) {
+				update control {
+					&NT-Password := "%{1}"
+					&MS-CHAP-Use-NTLM-Auth := No
+					&Tmp-String-2 := "native"
+					&Tmp-String-6 := "eap-mschapv2"
+				}
+			}
+			elsif (&control:Tmp-String-1 != "fallback") {
+				reject
+			}
+			eap
+		}
+		else {
+			if (&MS-CHAP-Challenge && &MS-CHAP2-Response) {
+				update control {
+					&Tmp-String-6 := "mschapv2"
+				}
+			}
+			elsif (&CHAP-Password) {
+				update control {
+					&Tmp-String-6 := "chap"
+				}
+			}
+			elsif (&MS-CHAP-Challenge && &MS-CHAP-Response) {
+				update control {
+					&Tmp-String-6 := "mschap"
+				}
+			}
+			else {
+				update control {
+					&Tmp-String-6 := "pap"
+				}
+			}
+			update control {
+				&Tmp-String-1 := "%{ng_sql:SELECT ng_radius.authorize('%{hex:User-Name}', '%{NAS-IP-Address}', '%{Packet-Src-IP-Address}', '%{control:Tmp-String-6}', NULL)}"
+			}
+			if (&control:Tmp-String-1 =~ /^ok:(0x[0-9a-f]{32})$/) {
+				update control {
+					&NT-Password := "%{1}"
+					&MS-CHAP-Use-NTLM-Auth := No
+					&Tmp-String-2 := "native"
+				}
+				if (&control:Tmp-String-6 == "mschapv2") {
+					update control {
+						&Auth-Type := MS-CHAP
+					}
+				}
+				elsif (&User-Password) {
+					update control {
+						&Auth-Type := PAP
+					}
+				}
+				else {
+					# CHAP and MS-CHAPv1 need the clear password or LM hash, which is never stored: say so instead of "wrong password"
+					update control {
+						&Tmp-String-8 := "auth_method_unsupported"
+					}
+					reject
+				}
+			}
+			elsif (&control:Tmp-String-1 == "fallback") {
+				ng_authorize
+				if (ok || updated) {
+					update control {
+						&Auth-Type := Accept
+					}
+				}
+				else {
+					reject
+				}
+			}
+			else {
+				reject
+			}
+		}
+	}
+
+	authenticate {
+		Auth-Type Accept {
+			ok
+		}
+		Auth-Type PAP {
+			pap
+		}
+		Auth-Type MS-CHAP {
+			if (&EAP-Message) {
+				if (&control:Tmp-String-2 == "native") {
+					mschap
+				}
+				else {
+					ng_nt_password
+					mschap
+					update reply {
+						Class := &control:Tmp-String-0
+						Acct-Interim-Interval := &control:Tmp-Integer-0
+					}
+				}
+			}
+			else {
+				ng_mschap_plain
+			}
+		}
+		eap
+	}
+
+	post-auth {
+		if (&control:Tmp-String-2 == "native") {
+			update control {
+				&Tmp-String-3 := "%{ng_sql:SELECT ng_radius.admit('%{hex:User-Name}', '%{NAS-IP-Address}', '%{Packet-Src-IP-Address}', '%{hex:Acct-Session-Id}', '%{hex:Calling-Station-Id}', '%{Packet-Authentication-Vector}', '%{control:Tmp-String-6}', NULL, 'master')}"
+			}
+			if (&control:Tmp-String-3 =~ /^accept\|([^|]+)\|([0-9]*)\|([0-9]*)\|([0-9]+)$/) {
+				update reply {
+					&Class := "%{1}"
+					&Acct-Interim-Interval := "%{4}"
+				}
+				if ("%{2}" != "") {
+					update reply {
+						&Session-Timeout := "%{2}"
+					}
+				}
+				if ("%{3}" != "") {
+					update reply {
+						&Idle-Timeout := "%{3}"
+					}
+				}
+			}
+			else {
+				update reply {
+					&Reply-Message := "access_denied"
+				}
+				reject
+			}
+		}
+		elsif (&EAP-Message) {
+			ng_eap_class
+		}
+		elsif (&control:Tmp-String-0) {
+			update reply {
+				Class := &control:Tmp-String-0
+			}
+		}
+
+		Post-Auth-Type REJECT {
+			if (&control:Tmp-String-2 == "native") {
+				# authorize said ok, so FreeRADIUS refused the credential: the audit row the Python path writes for it
+				update control {
+					&Tmp-String-3 := "%{ng_sql:SELECT ng_radius.reject('%{hex:User-Name}', '%{NAS-IP-Address}', '%{Packet-Src-IP-Address}', '%{control:Tmp-String-6}', '%{%{control:Tmp-String-8}:-bad_credentials}')}"
+				}
+			}
+			update reply {
+				&Reply-Message := "access_denied"
+			}
+			if (&EAP-Message) {
+				eap
+			}
+		}
+	}
+
+	accounting {
+		update control {
+			&Tmp-String-5 := "%{ng_sql:SELECT ng_radius.accounting('%{Acct-Status-Type}', '%{NAS-IP-Address}', '%{Packet-Src-IP-Address}', '%{hex:User-Name}', '%{hex:Acct-Session-Id}', '%{integer:Event-Timestamp}', '%{Acct-Delay-Time}', '%{Acct-Input-Octets}', '%{Acct-Input-Gigawords}', '%{Acct-Output-Octets}', '%{Acct-Output-Gigawords}', '%{Packet-Authentication-Vector}', '%{hex:Class}', '%{Framed-IP-Address}', '%{hex:Calling-Station-Id}', '%{hex:Called-Station-Id}', '%{hex:NAS-Port-Id}', '%{hex:Connect-Info}', '%{NAS-Port-Type}', '%{Service-Type}')}"
+		}
+		if (&control:Tmp-String-5 =~ /^ok:/) {
+			ok
+		}
+		else {
+			fail
+		}
+	}
+}

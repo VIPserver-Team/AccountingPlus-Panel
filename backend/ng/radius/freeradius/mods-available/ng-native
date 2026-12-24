@@ -1,0 +1,34 @@
+# AccountingPlus native RADIUS path: FreeRADIUS talks to PostgreSQL directly (no management API on the packet path).
+# Installed by `python -m ng.radius.native_install` (backend/ng/radius/freeradius/README.md). @DATABASE@ is filled in at install.
+
+# One pooled PostgreSQL connection per worker thread: rlm_sql does not wait for a free connection, it fails the request.
+sql ng_sql {
+	dialect = "postgresql"
+	driver = "rlm_sql_postgresql"
+	postgresql {
+		send_application_name = yes
+	}
+	# Unix socket and peer authentication: the database role is the FreeRADIUS OS user, there is no password.
+	radius_db = "dbname=@DATABASE@ host=/var/run/postgresql user=freerad connect_timeout=3"
+	read_clients = no
+	pool {
+		# 0: connections open on first use, so FreeRADIUS starts even while PostgreSQL is still starting (with 8 it refused to start
+		# after a PostgreSQL restart on TEST, 2026-12-10, until systemd retried); the pool then keeps spares open.
+		start = 0
+		min = 0
+		max = ${thread[pool].max_servers}
+		spare = 16
+		uses = 0
+		retry_delay = 5
+		lifetime = 0
+		idle_timeout = 0
+		connect_timeout = 3.0
+	}
+}
+
+# Plain MS-CHAPv2 (L2TP, SSTP, OpenVPN) answers exactly as the Python path did: MS-CHAP2-Success, no MPPE keys.
+# EAP-MSCHAPv2 (IKEv2) keeps the stock `mschap` instance, whose MPPE keys become the EAP session keys.
+mschap ng_mschap_plain {
+	use_mppe = no
+	with_ntdomain_hack = no
+}

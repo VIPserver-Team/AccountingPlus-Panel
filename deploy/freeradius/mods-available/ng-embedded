@@ -1,0 +1,16 @@
+# Optional FreeRADIUS 3.2 transport. Keep ng-exec available for EAP and rollback.
+# rlm_python3 serializes calls within an instance. Separate the callbacks so
+# waiting for PAP verification does not hold the Accounting instance's mutex.
+python3 ng_embedded_authorize {
+	python_path = "/usr/local/lib/vpnplus-nextgen"
+	module = ng_embedded
+	mod_authorize = ${.module}
+	func_authorize = authorize
+}
+
+python3 ng_embedded_accounting {
+	python_path = "/usr/local/lib/vpnplus-nextgen"
+	module = ng_embedded
+	mod_accounting = ${.module}
+	func_accounting = accounting
+}

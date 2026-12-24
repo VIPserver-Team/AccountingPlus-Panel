@@ -1,0 +1,29 @@
+# FreeRADIUS 3 site fragment for VPN-Plus NextGen.
+# Ubuntu 24.04 ships FreeRADIUS 3.2.5. That package has
+# require_message_authenticator and limit_proxy_state. The packaged security
+# default is auto, so each enabled client sets both flags to yes.
+# Do not copy a shared secret or the internal token into this repository.
+#
+# Expected shape:
+# - FreeRADIUS listens on UDP 1812 and 1813.
+# - Clients are generated on the server from registered NAS rows.
+# - Each client requires Message-Authenticator.
+# - authorize, authenticate, and accounting POST JSON to 127.0.0.1 only.
+# - The internal token is read from /etc/vpnplus-nextgen/radius.token (mode 0640).
+#
+# client ng_example {
+#     ipaddr = 203.0.113.10
+#     secret = <from the secret store at apply time>
+#     require_message_authenticator = yes
+#     limit_proxy_state = yes
+# }
+#
+# The JSON body sent to NextGen is the contract in backend/ng/api/app.py:
+#   POST /internal/radius/authorize
+#   POST /internal/radius/accounting
+# Header: X-NG-Radius-Token
+#
+# PAP and MSCHAPv2 are verified by NextGen.
+# CHAP-MD5 is rejected. An NT hash cannot answer CHAP-MD5.
+# EAP-MSCHAPv2 uses the same NT-Response check when FreeRADIUS forwards it.
+# CoA is not enabled.

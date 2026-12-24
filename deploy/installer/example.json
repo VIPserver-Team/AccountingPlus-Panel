@@ -1,0 +1,7 @@
+{
+  "host": "panel.example.com",
+  "port": 8443,
+  "ssl": true,
+  "email": "operator@example.com",
+  "owner": "chosen-owner"
+}

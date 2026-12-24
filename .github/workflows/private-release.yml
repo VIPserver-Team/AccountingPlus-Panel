@@ -1,0 +1,99 @@
+name: Private release validation
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Reviewed stable release tag
+        required: true
+        type: string
+      revision:
+        description: Exact reviewed candidate commit
+        required: true
+        type: string
+      installed_revision:
+        description: Exact live commit independently checked by the Owner
+        required: true
+        type: string
+      clean_baseline:
+        description: Validate an explicitly approved legacy-to-clean transition
+        required: false
+        type: boolean
+        default: false
+      clean_root:
+        description: Approved publication root SHA for a clean baseline descendant
+        required: false
+        type: string
+      review_digest:
+        description: Owner-reviewed finding set SHA-256 from the local audit
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CANDIDATE_REVISION: ${{ inputs.revision }}
+      INSTALLED_REVISION: ${{ inputs.installed_revision }}
+      RELEASE_VERSION: ${{ inputs.version }}
+      CLEAN_BASELINE: ${{ inputs.clean_baseline }}
+      CLEAN_ROOT: ${{ inputs.clean_root }}
+      REVIEW_DIGEST: ${{ inputs.review_digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Check the exact forward revision
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$INSTALLED_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_REVISION"
+          test "$CANDIDATE_REVISION" != "$INSTALLED_REVISION"
+          if [ "$CLEAN_BASELINE" = true ]; then
+            root="${CLEAN_ROOT:-$CANDIDATE_REVISION}"
+            [[ "$root" =~ ^[0-9a-f]{40}$ ]]
+            test "$(git rev-list --max-parents=0 "$CANDIDATE_REVISION")" = "$root"
+          else
+            test -z "$CLEAN_ROOT"
+            git merge-base --is-ancestor "$INSTALLED_REVISION" "$CANDIDATE_REVISION"
+          fi
+      - name: Build and verify the release bundle
+        run: |
+          set -euo pipefail
+          umask 077
+          output="$RUNNER_TEMP/accountingplus"
+          python3 deploy/installer/build.py --app-commit "$CANDIDATE_REVISION" --version "$RELEASE_VERSION" --output "$output"
+          archives=("$output"/accountingplus-*.tar.gz)
+          test "${#archives[@]}" -eq 1
+          schema=$(sed -nE 's/^HEAD = "([0-9]+)"$/\1/p' backend/ng/migrate.py)
+          [[ "$schema" =~ ^[0-9]+$ ]]
+          lineage=()
+          if [ "$CLEAN_BASELINE" = true ]; then lineage+=(--clean-baseline); fi
+          if [ -n "$CLEAN_ROOT" ]; then lineage+=(--clean-root "$CLEAN_ROOT"); fi
+          python3 deploy/release/bundle.py prepare "${lineage[@]}" --repository "$GITHUB_REPOSITORY" --version "$RELEASE_VERSION" \
+            --revision "$CANDIDATE_REVISION" --base "$INSTALLED_REVISION" --schema "$schema" \
+            --archive "${archives[0]}" --bootstrap "$output/accountingplus-bootstrap.py" --output "$output"
+          rm -- "${archives[0]}.sha256" "$output/accountingplus-bootstrap.py.sha256"
+      - name: Audit reachable source and exact release assets
+        run: |
+          set -euo pipefail
+          umask 077
+          audit="$RUNNER_TEMP/audit"
+          mkdir -m 700 "$audit"
+          asset="$audit/gitleaks.tar.gz"
+          curl --proto '=https' --fail --silent --show-error --location --max-time 120 \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o "$asset"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $asset" | sha256sum -c -
+          tar -xzf "$asset" -C "$audit" gitleaks
+          python3 deploy/release/review.py --scanner "$audit/gitleaks" --scratch "$audit" \
+            --revision "$CANDIDATE_REVISION" --assets "$RUNNER_TEMP/accountingplus"
+          # No asset upload, tag creation, environment credentials or publishing.

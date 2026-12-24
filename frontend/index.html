@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="referrer" content="no-referrer" />
+    <title>AccountingPlus</title>
+    <meta name="theme-color" content="#070c1c" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script>
+      /* the saved theme is applied before the first paint, so a dark theme never flashes light (the same rules as src/themes.js) */
+      (function () {
+        var root = document.documentElement, ids = ["midnight", "graphite", "ocean", "pearl", "sand"], t = null;
+        try { t = localStorage.getItem("ng-theme"); } catch (e) {}
+        t = { light: "pearl", dark: "midnight" }[t] || t;
+        if (ids.indexOf(t) < 0) t = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "midnight" : "pearl";
+        root.setAttribute("data-theme", t);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

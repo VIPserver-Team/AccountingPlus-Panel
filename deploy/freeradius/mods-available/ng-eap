@@ -1,0 +1,10 @@
+# EAP-MSCHAPv2 only. MD5, GTC, TLS and PEAP are not offered.
+eap {
+	default_eap_type = mschapv2
+	timer_expire = 60
+	max_sessions = 2048
+	ignore_unknown_eap_types = yes
+	mschapv2 {
+		send_error = no
+	}
+}

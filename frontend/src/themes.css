@@ -1,0 +1,149 @@
+/* AccountingPlus themes: "Galaxy". ONE token vocabulary in three layers, five presets (plus System, which the app resolves to Midnight Galaxy or Starlight from the OS setting).
+   1. primitive: the colours of a preset (surfaces, lines, ink, accent, status);
+   2. semantic: what a component asks for (--field, --edge, --rail, --head, --orbit, --accent-2, --atmos, --stars);
+   3. component: the rules in style.css, refine.css and galaxy.css, which read only layers 1 and 2 and never hold a colour of their own.
+   Every preset defines the same tokens (tests/test_themes.py checks that and the WCAG contrast of the text pairs), so a theme is one block here and nothing else changes: it also
+   decides its own atmosphere (the nebula washes and the star field behind the application) and its own rail. The ids are the five the server accepts (midnight, graphite, ocean,
+   pearl, sand); only their names and looks changed: Midnight Galaxy, Nebula Violet, Aurora Blue, Starlight, Solar Sand. The status colours are reserved for status and always
+   travel with an icon and a word. */
+
+:root, :root[data-theme="midnight"], [data-theme-preview="midnight"] {
+  color-scheme: dark;
+  --bg: #060818; --surface: #0d1230; --surface-2: #141b42; --surface-3: #1c2656;
+  --line: #1f2957; --line-strong: #333f7e;
+  /* result tables: two quiet shades in turn, and a clearly lighter hover row */
+  --row-a: #0d1230; --row-b: #11173a; --row-hover: #1d2a66;
+  --ink: #eef1ff; --ink-2: #c4ccf0; --ink-3: #9ba7d8;
+  --accent: #6ea0ff; --accent-hover: #95b7ff; --accent-ink: #050b26; --accent-soft: #1a2a68; --accent-line: #415fbd; --accent-2: #a08cff;
+  --nav-bg: #0a0e2a; --nav-ink: #b5c0ee; --nav-ink-strong: #ffffff; --nav-hover: #141b46; --nav-active: #1d2b6e; --nav-line: #161e4a; --nav-label: #8995cb;
+  --good: #7fdca8; --good-bg: #11332a; --good-dot: #3ccf80;
+  --warn: #f0c066; --warn-bg: #382a0c; --warn-dot: #e5a528;
+  --bad: #ff9d9d; --bad-bg: #3d1717; --bad-dot: #ef6565;
+  --info: #a9c4e6; --info-bg: #1a2c47; --info-dot: #6c9bd1;
+  --off: #aab5c5; --off-bg: #1e2b40; --off-dot: #75839a;
+  --sync: #7edbe5; --sync-bg: #0e2f44; --sync-dot: #38c8ec;
+  --shadow-rgb: 2, 3, 24; --shadow-strength: .55;
+  --scrim: rgba(3, 5, 22, .72);
+  --org-node: #2b5f8a; --org-node-hover: #3672a2; --org-node-line: #1c4468; --org-ink: #ffffff; --org-root: #0a1a34; --org-line: #5a6a8a;
+  --chart-1: #6ea0ff; --chart-2: #a08cff; --chart-3: #e5a528; --chart-4: #3ccf80;
+  /* the atmosphere: Midnight Galaxy is electric blue top-left, violet top-right, a breath of cyan below */
+  --atmos: radial-gradient(1100px 620px at 14% -6%, rgba(86, 118, 255, .22), transparent 62%), radial-gradient(900px 560px at 104% 6%, rgba(150, 112, 255, .16), transparent 64%), radial-gradient(1000px 640px at 62% 112%, rgba(45, 200, 235, .08), transparent 62%);
+  --star: 255, 255, 255; --stars-op: .55;
+  --orbit: linear-gradient(90deg, #5b8cff, #9a7dff 55%, #3fd2ee);
+  --rail: linear-gradient(180deg, rgba(15, 21, 62, .94), rgba(8, 11, 36, .97));
+  --head: rgba(8, 11, 34, .74); --head-line: rgba(120, 140, 230, .16);
+  --field: #080c26; --edge: inset 0 1px 0 rgba(255, 255, 255, .055); --glow: 0 10px 30px -12px rgba(88, 120, 255, .55);
+}
+
+:root[data-theme="graphite"], [data-theme-preview="graphite"] {
+  color-scheme: dark;
+  --bg: #0a0618; --surface: #140d2e; --surface-2: #1c1444; --surface-3: #281c5a;
+  --line: #2b2060; --line-strong: #463890;
+  --row-a: #140d2e; --row-b: #181035; --row-hover: #2a1e68;
+  --ink: #f4efff; --ink-2: #d0c6f2; --ink-3: #aa9eda;
+  --accent: #b196ff; --accent-hover: #c9b6ff; --accent-ink: #14082e; --accent-soft: #2d1f6e; --accent-line: #6a50c8; --accent-2: #f08ae8;
+  --nav-bg: #0d0824; --nav-ink: #c0b4ee; --nav-ink-strong: #ffffff; --nav-hover: #1a1240; --nav-active: #2a1d6c; --nav-line: #1c1448; --nav-label: #9488cc;
+  --good: #82d9a5; --good-bg: #15301f; --good-dot: #46c27d;
+  --warn: #efc36f; --warn-bg: #352a10; --warn-dot: #dfa532;
+  --bad: #ff9f9f; --bad-bg: #3a1b1b; --bad-dot: #ea6a6a;
+  --info: #b6c4ee; --info-bg: #1f2a52; --info-dot: #7f9ae0;
+  --off: #b3aecb; --off-bg: #251f3c; --off-dot: #837ca3;
+  --sync: #c4b5ff; --sync-bg: #251a52; --sync-dot: #a98bff;
+  --shadow-rgb: 4, 0, 16; --shadow-strength: .6;
+  --scrim: rgba(6, 3, 18, .74);
+  --org-node: #4a3b86; --org-node-hover: #5848a0; --org-node-line: #352a66; --org-ink: #ffffff; --org-root: #150e30; --org-line: #6a5f9a;
+  --chart-1: #b196ff; --chart-2: #f08ae8; --chart-3: #dfa532; --chart-4: #46c27d;
+  --atmos: radial-gradient(1100px 640px at 10% -8%, rgba(150, 100, 255, .24), transparent 62%), radial-gradient(900px 600px at 106% 8%, rgba(236, 100, 220, .15), transparent 64%), radial-gradient(1000px 640px at 55% 112%, rgba(80, 110, 255, .10), transparent 62%);
+  --star: 255, 240, 255; --stars-op: .55;
+  --orbit: linear-gradient(90deg, #8f6dff, #e879f9 55%, #5b8cff);
+  --rail: linear-gradient(180deg, rgba(24, 14, 62, .94), rgba(12, 7, 34, .97));
+  --head: rgba(12, 7, 32, .74); --head-line: rgba(180, 150, 255, .18);
+  --field: #0b0620; --edge: inset 0 1px 0 rgba(255, 255, 255, .055); --glow: 0 10px 30px -12px rgba(160, 110, 255, .55);
+}
+
+:root[data-theme="ocean"], [data-theme-preview="ocean"] {
+  color-scheme: dark;
+  --bg: #04101a; --surface: #0a1b2c; --surface-2: #102740; --surface-3: #17354f;
+  --line: #17384f; --line-strong: #2b5a7c;
+  --row-a: #0a1b2c; --row-b: #0d2236; --row-hover: #1a4466;
+  --ink: #ebf7ff; --ink-2: #bcd9ec; --ink-3: #90b6d0;
+  --accent: #38d6ee; --accent-hover: #7ae6f6; --accent-ink: #03161f; --accent-soft: #0f3b4f; --accent-line: #1b8197; --accent-2: #6a9cff;
+  --nav-bg: #051521; --nav-ink: #aecde2; --nav-ink-strong: #ffffff; --nav-hover: #0c2538; --nav-active: #12405c; --nav-line: #0f2c42; --nav-label: #7ea6c2;
+  --good: #7ee0ab; --good-bg: #0f3a33; --good-dot: #34d399;
+  --warn: #f3c56a; --warn-bg: #3b2d0e; --warn-dot: #e8aa2b;
+  --bad: #ffa2a2; --bad-bg: #421a22; --bad-dot: #f06b6b;
+  --info: #a9cdf0; --info-bg: #15375a; --info-dot: #5fa3dd;
+  --off: #a9c0d3; --off-bg: #173650; --off-dot: #6f90aa;
+  --sync: #81e6da; --sync-bg: #0d3b45; --sync-dot: #2dd4bf;
+  --shadow-rgb: 0, 6, 14; --shadow-strength: .55;
+  --scrim: rgba(2, 10, 20, .72);
+  --org-node: #1f6d85; --org-node-hover: #2a819b; --org-node-line: #165267; --org-ink: #ffffff; --org-root: #06202f; --org-line: #4f7591;
+  --chart-1: #38d6ee; --chart-2: #6a9cff; --chart-3: #e8aa2b; --chart-4: #34d399;
+  --atmos: radial-gradient(1100px 640px at 12% -8%, rgba(30, 200, 230, .20), transparent 62%), radial-gradient(900px 600px at 106% 6%, rgba(70, 120, 255, .16), transparent 64%), radial-gradient(1000px 640px at 60% 112%, rgba(40, 210, 170, .09), transparent 62%);
+  --star: 235, 250, 255; --stars-op: .5;
+  --orbit: linear-gradient(90deg, #2ccfe8, #2dd4bf 45%, #5b8cff);
+  --rail: linear-gradient(180deg, rgba(8, 36, 56, .94), rgba(4, 18, 30, .97));
+  --head: rgba(4, 20, 32, .74); --head-line: rgba(90, 200, 230, .18);
+  --field: #04121e; --edge: inset 0 1px 0 rgba(255, 255, 255, .05); --glow: 0 10px 30px -12px rgba(40, 200, 235, .5);
+}
+
+:root[data-theme="pearl"], [data-theme-preview="pearl"] {
+  color-scheme: light;
+  --bg: #eff2fb; --surface: #ffffff; --surface-2: #f6f8fe; --surface-3: #eaeefa;
+  --line: #dfe4f4; --line-strong: #c2cbe6;
+  --row-a: #ffffff; --row-b: #f5f7fd; --row-hover: #e3e9fc;
+  --ink: #121637; --ink-2: #3d4570; --ink-3: #565f8a;
+  --accent: #3552d9; --accent-hover: #2a41b0; --accent-ink: #ffffff; --accent-soft: #e4e9ff; --accent-line: #a5b4f5; --accent-2: #7b3ff0;
+  /* Starlight keeps a deep-indigo rail: the cosmic branding on a comfortable light page */
+  --nav-bg: #171c47; --nav-ink: #c5cdf2; --nav-ink-strong: #ffffff; --nav-hover: #222962; --nav-active: #303b86; --nav-line: #232a62; --nav-label: #9aa6e0;
+  --good: #14633a; --good-bg: #e0f3e7; --good-dot: #1f9d5b;
+  --warn: #7a4a00; --warn-bg: #fcefd0; --warn-dot: #c27b00;
+  --bad: #a02525; --bad-bg: #fbe3e3; --bad-dot: #d03a3a;
+  --info: #2f4a72; --info-bg: #e4ecf8; --info-dot: #5882b0;
+  --off: #4d5868; --off-bg: #e9edf2; --off-dot: #8a95a5;
+  --sync: #1c4fb8; --sync-bg: #e3ecfc; --sync-dot: #3552d9;
+  --shadow-rgb: 20, 26, 70; --shadow-strength: .10;
+  --scrim: rgba(18, 22, 55, .5);
+  --org-node: #3b64b8; --org-node-hover: #2f54a0; --org-node-line: #2a4a8c; --org-ink: #ffffff; --org-root: #14264a; --org-line: #8a96a8;
+  --chart-1: #3552d9; --chart-2: #7b3ff0; --chart-3: #c27b00; --chart-4: #1f9d5b;
+  --atmos: radial-gradient(1000px 560px at 10% -10%, rgba(80, 110, 255, .14), transparent 62%), radial-gradient(900px 520px at 104% 4%, rgba(140, 90, 240, .10), transparent 64%);
+  --star: 70, 90, 210; --stars-op: .16;
+  --orbit: linear-gradient(90deg, #3552d9, #7b3ff0 58%, #1fb5d8);
+  --rail: linear-gradient(180deg, #1b2152, #131841);
+  --head: rgba(255, 255, 255, .8); --head-line: rgba(60, 80, 190, .14);
+  --field: #ffffff; --edge: inset 0 1px 0 rgba(255, 255, 255, .9); --glow: 0 10px 26px -12px rgba(60, 90, 220, .35);
+}
+
+/* ---------- Solar Sand: warm light surfaces, a muted bronze, a golden orbit ---------- */
+:root[data-theme="sand"], [data-theme-preview="sand"] {
+  color-scheme: light;
+  --bg: #f4efe6; --surface: #fffdf9; --surface-2: #faf6ee; --surface-3: #f0e8da;
+  --line: #e5dac7; --line-strong: #cfc1a8;
+  /* result tables: two quiet shades in turn, and a clearly lighter hover row */
+  --row-a: #fffdf9; --row-b: #f8f3e9; --row-hover: #efe4cf;
+  --ink: #2a2118; --ink-2: #594b3a; --ink-3: #735f4a;
+  --accent: #965612; --accent-hover: #7b450c; --accent-ink: #ffffff; --accent-soft: #f6e8d0; --accent-line: #d9b682;
+  --nav-bg: #fbf7ef; --nav-ink: #594b3a; --nav-ink-strong: #2a2118; --nav-hover: #f3ebdd; --nav-active: #f4e6cc; --nav-line: #e5dac7; --nav-label: #7a6750;
+  --good: #1a6137; --good-bg: #e2f1e4; --good-dot: #2b9a58;
+  --warn: #744500; --warn-bg: #fbecc8; --warn-dot: #bf7700;
+  --bad: #9c2626; --bad-bg: #f9e1dc; --bad-dot: #cc3d36;
+  --info: #3a4d6b; --info-bg: #e6e9f0; --info-dot: #6784ad;
+  --off: #55493b; --off-bg: #ece4d6; --off-dot: #96866f;
+  --sync: #7b450c; --sync-bg: #f6e6cc; --sync-dot: #965612;
+  --shadow-rgb: 70, 48, 20; --shadow-strength: .1;
+  --scrim: rgba(42, 33, 24, .45);
+  --org-node: #8a5a24; --org-node-hover: #744a1b; --org-node-line: #66421a; --org-ink: #ffffff; --org-root: #3d2a14; --org-line: #a8977c;
+  --chart-1: #965612; --chart-2: #5b7aa0; --chart-3: #bf7700; --chart-4: #2b9a58;
+  --accent-2: #b4531e;
+  --atmos: radial-gradient(1000px 560px at 10% -10%, rgba(220, 150, 60, .16), transparent 62%), radial-gradient(900px 520px at 104% 4%, rgba(200, 90, 120, .10), transparent 64%);
+  --star: 150, 100, 40; --stars-op: .16;
+  --orbit: linear-gradient(90deg, #965612, #c0522e 55%, #d4a017);
+  --rail: linear-gradient(180deg, #f8f1e3, #f1e7d3);
+  --head: rgba(255, 253, 249, .82); --head-line: rgba(150, 100, 40, .16);
+  --field: #fffdf9; --edge: inset 0 1px 0 rgba(255, 255, 255, .9); --glow: 0 10px 26px -12px rgba(150, 90, 20, .3);
+}
+
+/* A preview card (Settings, Appearance) re-declares the same tokens on its own element with data-theme-preview, so it draws a theme without switching the page. */
+
+/* aliases some components already use (they carried a hard-coded fallback before) */
+:root { --ok: var(--good); --danger: var(--bad); --on-accent: var(--accent-ink); }

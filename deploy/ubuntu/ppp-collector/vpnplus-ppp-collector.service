@@ -1,0 +1,18 @@
+[Unit]
+Description=AccountingPlus: name the VPN protocol of active PPP sessions from the router's own list (read-only)
+After=network-online.target vpnplus-nextgen-api.service
+
+[Service]
+Type=oneshot
+User=deployer
+WorkingDirectory=/home/deployer/vpnplus-nextgen
+Environment=PYTHONPATH=/home/deployer/vpnplus-nextgen/backend
+ExecStart=/home/deployer/vpnplus-nextgen/.venv/bin/python -m ng.radius.ppp_collector
+TimeoutStartSec=60
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectSystem=strict
+# The only place it may write is its own directory (the key, the pinned host keys and the router list live there).
+ReadWritePaths=/var/lib/vpnplus-nextgen/ppp-collector

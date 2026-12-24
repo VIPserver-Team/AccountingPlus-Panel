@@ -1,0 +1,10 @@
+[Unit]
+Description=AccountingPlus RADIUS activation requests
+
+[Path]
+# The panel writes one request file when the Owner presses Activate; the agent deletes it when it is done.
+PathExists=/var/lib/vpnplus-nextgen/radius-sync/request.json
+Unit=vpnplus-radius-sync.service
+
+[Install]
+WantedBy=multi-user.target

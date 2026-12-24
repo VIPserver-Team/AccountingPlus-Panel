@@ -1,0 +1,62 @@
+# PAP/MSCHAPv2 gateway. The client list is the allowlist.
+server ng {
+	listen {
+		type = auth
+		ipaddr = *
+		port = 1812
+	}
+	listen {
+		type = acct
+		ipaddr = *
+		port = 1813
+	}
+	authorize {
+		if (&EAP-Message) {
+			eap
+		}
+		else {
+			ng_authorize
+			if (ok || updated) {
+				update control {
+					Auth-Type := Accept
+				}
+			}
+			else {
+				reject
+			}
+		}
+	}
+	authenticate {
+		Auth-Type Accept {
+			ok
+		}
+		Auth-Type MS-CHAP {
+			ng_nt_password
+			mschap
+			update reply {
+				Class := &control:Tmp-String-0
+				Acct-Interim-Interval := &control:Tmp-Integer-0
+			}
+		}
+		eap
+	}
+	post-auth {
+		if (&EAP-Message) {
+			ng_eap_class
+		}
+		elsif (&control:Tmp-String-0) {
+			update reply {
+				Class := &control:Tmp-String-0
+			}
+		}
+	}
+	accounting {
+		ng_accounting
+		if (ok || updated) {
+			ok
+		}
+		else {
+			fail
+		}
+	}
+}

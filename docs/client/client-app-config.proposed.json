@@ -1,0 +1,79 @@
+{
+  "enabled": false,
+  "services": [
+    {
+      "id": "sstp",
+      "protocol": "sstp",
+      "label": "SSTP",
+      "hostname": "203.0.113.246",
+      "port": 443,
+      "auth": "mschapv2",
+      "server_name": "s1.vipserver.net",
+      "ca_certificate": "-----BEGIN CERTIFICATE-----\nMIIC6DCCAdCgAwIBAgIIcXRooE9wNOswDQYJKoZIhvcNAQELBQAwEjEQMA4GA1UE\nAwwHU1NUUCBDQTAeFw0yNjEwMzEyMTMyMjhaFw0yNzEwMzEyMTMyMjhaMBIxEDAO\nBgNVBAMMB1NTVFAgQ0EwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQD0\n7aoHIUI6CoYMcf+K3jd5A3gzr2sdfc5dP2xOxhk7BqFQEh1vKqC45qxq/8CZTu2A\nURuil0nngNYTycEKvFMRsubeDwbprR+WmlQwzs+FTRuBk3/7dwOoxzuGPae0BkoK\nHE++v+SsHK1rjglpEHc865blQSqCLlFKgE7b1xZiYmxX2oVXoMP9s46RbgTgV6no\nF5VBwai73YirPs7zzfMW7aP7ckl/7mqxDV/N0jymAEaLzAPsJnZtiNaVLV/l9XFh\nAMM/P4dlH+fgyaebF4Ikxs8Rb5ZiodNU/OoOArYDV/Bt1ptTi2RN2uFF5mtke4aq\nnP1qrOnwtqOXbYr18ZHLAgMBAAGjQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0P\nAQH/BAQDAgEGMB0GA1UdDgQWBBQNMuWAc6ALaMd0HKuviOutSGv61DANBgkqhkiG\n9w0BAQsFAAOCAQEAPFRUIOuR2BxtU/Ga9sMwc97moLHrk1O87JJ2yayZPEdtv0eY\nIJrBDBCJPuQf0SKME86/iVyXNKBU1VNw46mR2jDQsc4CyGEgBbCqRpNN0yLFMWL8\nTnsoHISs7qXM1jWiJ7xXL4UYg9rl5/1rzQgxJiG0ZMjKhadP+ZT6CFHkxoo/e3E9\nh6igfFOE1Bw2wg2xMsGeUx8tJafSoaUsEMTlFrXMk3HVx5hxA2l7Tn+w4s/tkoR2\nwIihsRihqqT3j8VE8y4rLaLSSOQtAdYfzdlmTjg+bOBEeULj+qdIUSc08cIPTvkO\nBFidBGI36iRLUrmgLrD5Yfpgjpf/svBUIliX5g==\n-----END CERTIFICATE-----\n"
+    },
+    {
+      "id": "openvpn",
+      "protocol": "openvpn",
+      "label": "OpenVPN (TCP)",
+      "endpoints": [
+        {
+          "id": "tcp-2353",
+          "hostname": "203.0.113.246",
+          "port": 2353,
+          "transport": "tcp",
+          "priority": 0,
+          "enabled": true,
+          "label": "TCP 2353"
+        }
+      ]
+    }
+  ],
+  "openvpn_template": {
+    "directives": [
+      [
+        "client"
+      ],
+      [
+        "dev",
+        "tun"
+      ],
+      [
+        "nobind"
+      ],
+      [
+        "remote-cert-tls",
+        "server"
+      ],
+      [
+        "verify-x509-name",
+        "o1.vipserver.net",
+        "name"
+      ],
+      [
+        "data-ciphers",
+        "AES-256-GCM"
+      ],
+      [
+        "data-ciphers-fallback",
+        "AES-256-GCM"
+      ],
+      [
+        "auth",
+        "SHA256"
+      ],
+      [
+        "tls-version-min",
+        "1.2"
+      ],
+      [
+        "auth-user-pass"
+      ],
+      [
+        "auth-nocache"
+      ]
+    ],
+    "inline": {
+      "ca": "-----BEGIN CERTIFICATE-----\nMIIDijCCAnKgAwIBAgIID5f59+m5hSYwDQYJKoZIhvcNAQELBQAwGzEZMBcGA1UEAwwQbzEudmlw\nc2VydmVyLm5ldDAeFw0yNTA4MTIxMjE2MTZaFw0zNTA4MTAxMjE2MTZaMBsxGTAXBgNVBAMMEG8x\nLnZpcHNlcnZlci5uZXQwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDFdZ9Tb0+GCypB\nKbVutjz6Kg/q8RqMGM64PuF4NtGXPPQTKZTdIXKdQKpJTU8qFowG4buxyfirkfP3BAitQeXd6En6\nDLmecqIK5n1wOetW2O6iMsBh3bWmJ/GjPDmgarsDxZI12djaR0fCwRiTu/Xd4EHzhhzW6opxyf74\nGkjgMGiXlEjM/UseLWfJPZtF3Lh/Q9h4Jbk+BcUadt8nMouF+iAUSZwXItpBp5d+V8jHBxXC/tUB\nZdtLc+10j3bJiJuj4K05grTdGp706+bcEoB/5U3FO6IjWd0ig++jN+JCamlQC2fcN56ddOGPHzZd\nJgbybkPI+HS7Lt26eKNm/82VAgMBAAGjgdEwgc4wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E\nBAMCAfYwOwYDVR0lBDQwMgYIKwYBBQUHAwEGCCsGAQUFBwMCBggrBgEFBQcDAwYIKwYBBQUHAwgG\nCCsGAQUFBwMJMB0GA1UdDgQWBBRX9IK2b225cHlsc8tO8E0A7EICvDAyBgNVHR8EKzApMCegJaAj\nhiFodHRwOi8vbzEudmlwc2VydmVyLm5ldC9jcmwvMi5jcmwwGwYDVR0RBBQwEoIQbzEudmlwc2Vy\ndmVyLm5ldDANBgkqhkiG9w0BAQsFAAOCAQEApT1RrT/k08nCjM3qORn3uy6uPPOOThsdz1ks+n4V\ni8Ih6JDMzMC1QdV2rmIDn2QVAMaB4ziOI0zkfAPW34Xksgo7o1EqKoyGbb5HhE+ttWFbEvyYkThF\nxKk0bP9uEq2varAycoHVCAX/oSM3xphOowCv2L09zHZYaoHnzpyQL2E/UXutTHLYmPr9scQWKBjB\nduyQXEU9c6UaDHi7Rm59B6LnVp/M7yXX6lSbAORwnsdzaKu+500pGJPQcK2k7/mfpdRubjiGgpzb\n5hmPHiQ19eSDyoTk9a8SJPXs3JEOH5fjjfEIPZu7ht1Etdysf4NucuQ9RkgNmVrR4S98r8CQGA==\n-----END CERTIFICATE-----\n"
+    }
+  }
+}

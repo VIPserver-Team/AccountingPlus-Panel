@@ -1,0 +1,975 @@
+#!/usr/bin/python3
+"""AccountingPlus RADIUS client sync agent. Runs as root, only when the Owner activates a RAS in the panel (or at boot to restore the firewall chain).
+
+It is installed by a separately approved step (``install.sh``); ``deploy/ubuntu/deploy.py`` never installs or changes it.
+
+What it does, for one activation request:
+  1. reads the bundle the panel staged and the request that names its digest. The staged file is UNTRUSTED input: every field is re-validated here with
+     rules of this file's own (not the panel's), and anything unexpected refuses the whole request before anything changes;
+  2. keeps a rollback copy, writes ONE managed file (``ng-clients.conf``, included from radiusd.conf) and never touches ``clients.conf`` or any client in it,
+     EXCEPT when the Owner has explicitly approved the takeover ("adopt") of one named static client: that one block is commented out (never deleted) after a
+     backup, and the same address is served by the managed file from then on;
+  3. validates the FreeRADIUS configuration (``freeradius -Cx``) before activating it;
+  4. replaces the contents of ONE firewall chain (``NG_RADIUS_CLIENTS``) in a single atomic restore. A rule is only ever
+     ``-s <one IPv4 host>/32 -p udp --dport 1812|1813 -j ACCEPT``; there is no code path that writes any other rule;
+  5. restarts FreeRADIUS only when the managed file changed, checks it came back, and undoes everything (file, chain, restart) if any step fails.
+
+It never connects to a MikroTik, to IBSng, or to the database, and it never prints or stores a secret outside the root-only state directory.
+
+    vpnplus-radius-sync apply     # the request in the shared directory (an activation, a refresh, or a restart)
+    vpnplus-radius-sync inspect   # refresh the live view (no change)
+    vpnplus-radius-sync restore   # boot: put the firewall chain back from the last applied state
+
+The Owner's "Restart FreeRADIUS - All RAS" is the request ``{"action": "restart"}``. It is the ONE narrow thing the panel can ask for beyond an activation, and it
+carries no command, path or argument: the agent validates the request's own fields (an id, a fresh time), checks the FreeRADIUS configuration
+(``freeradius -Cx``) and refuses to restart if it is invalid, restarts the one service ``freeradius`` through ``systemctl``, and verifies the service is active and that
+UDP 1812 and 1813 are listening again. It restarts nothing else (not PostgreSQL, nginx or the API), changes no file, no firewall rule and no session, and reports the
+exact outcome in ``restart-result.json``.
+"""
+
+import argparse
+import fcntl
+import grp
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+
+VERSION = "3"
+CAPABILITIES = ("apply", "inspect", "restore", "restart", "adopt")      # published in active.json so the panel knows what this installed copy can do
+CHAIN = "NG_RADIUS_CLIENTS"
+PORTS = (1812, 1813)
+MAX_CLIENTS = 64
+MAX_AGE_SECONDS = 3600
+SECRET_MIN, SECRET_MAX = 1, 128
+FORBIDDEN_IN_SECRET: tuple[str, ...] = ("${", "$ENV{")
+MESSAGE_AUTHENTICATOR = "yes"
+MANAGED_NAME = "ng-clients.conf"
+KEEP_ROLLBACKS = 10
+RESTART_REQUEST_MAX_AGE = 180            # seconds: an older request is stale and refused (the panel writes it when the Owner confirms)
+RESTART_ID = re.compile(r"^[0-9a-f]{32}$")
+RESTART_KEYS = frozenset({"version", "action", "request_id", "requested_at", "requested_by"})
+
+
+class Failure(Exception):
+    def __init__(self, step: str, code: str, message: str = ""):
+        super().__init__(code)
+        self.step, self.code, self.message = step, code, message or code
+
+
+# ---------------------------------------------------------------- the rules (an independent copy of ng.radius.clients)
+
+def label_of(name: str, ident: str) -> str:
+    clean = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(name))[:40].strip("_") or "ras"
+    return "ng_%s_%s" % (clean, re.sub(r"[^0-9A-Za-z]", "", str(ident))[:8])
+
+
+def fr_quote(secret: str) -> str:
+    return '"' + secret.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def render_client(spec: dict) -> str:
+    return (
+        "client %s {\n\tipaddr = %s\n\tsecret = %s\n\trequire_message_authenticator = %s\n\tlimit_proxy_state = yes\n\tnas_type = other\n}\n"
+        % (label_of(spec["name"], spec["id"]), spec["address"], fr_quote(spec["secret"]), MESSAGE_AUTHENTICATOR)
+    )
+
+
+HEADER = (
+    "# Managed by AccountingPlus (RAS > RADIUS activation). Do not edit by hand: the next activation rewrites this file.\n"
+    "# Clients defined in clients.conf are not listed here and are never changed by it.\n"
+)
+
+
+def render_file(specs: list[dict]) -> str:
+    return HEADER + "".join("\n" + render_client(spec) for spec in sorted(specs, key=lambda s: (s["address"], s["id"])))
+
+
+def canonical(body: dict) -> bytes:
+    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+
+
+def client_digest(salt: bytes, spec: dict) -> str:
+    message = "\0".join((label_of(spec["name"], spec["id"]), spec["address"], spec["secret"], MESSAGE_AUTHENTICATOR)).encode()
+    return hmac.new(salt, message, hashlib.sha256).hexdigest()
+
+
+def host_address(value) -> str:
+    """One unicast IPv4 host. Not a network, not 0.0.0.0, not loopback (served by the static client), not multicast, reserved or link-local."""
+    if not isinstance(value, str):
+        raise Failure("bundle", "address_invalid")
+    try:
+        ip = ipaddress.IPv4Address(value)
+    except ValueError:
+        raise Failure("bundle", "address_invalid") from None
+    if (str(ip) != value or ip.is_unspecified or ip.is_multicast or ip.is_reserved or ip.is_loopback or ip.is_link_local
+            or ip in ipaddress.IPv4Network("0.0.0.0/8")):
+        raise Failure("bundle", "address_invalid", "address %r is not a usable single host" % value[:40])
+    return value
+
+
+def checked_secret(value) -> str:
+    if not isinstance(value, str) or not SECRET_MIN <= len(value) <= SECRET_MAX:
+        raise Failure("bundle", "secret_length")
+    if any(not 0x20 <= ord(c) <= 0x7E for c in value) or any(bad in value for bad in FORBIDDEN_IN_SECRET):
+        raise Failure("bundle", "secret_characters")
+    return value
+
+
+# ---------------------------------------------------------------- environment
+
+class Env:
+    def __init__(self, args):
+        self.sync_dir = args.sync_dir
+        self.state_dir = args.state_dir
+        self.fr_dir = args.fr_dir
+        self.fr_group = args.fr_group
+        self.freeradius = args.freeradius
+        self.iptables = args.iptables
+        self.iptables_restore = args.iptables_restore
+        self.systemctl = args.systemctl
+        self.settle = args.settle
+        self.max_age = args.max_age
+        self.proc_net = args.proc_net
+
+    @property
+    def managed_path(self):
+        return os.path.join(self.fr_dir, MANAGED_NAME)
+
+    def shared(self, *parts):
+        return os.path.join(self.sync_dir, *parts)
+
+    def private(self, *parts):
+        return os.path.join(self.state_dir, *parts)
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def run(argv, *, input_text=None, timeout=60):
+    return subprocess.run(argv, input=input_text, capture_output=True, text=True, timeout=timeout)
+
+
+def read_json(path):
+    with open(path, "r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def write_atomic(path, data: str, mode: int, gid=None) -> None:
+    """Temp file in the same directory (created exclusively, so a planted symlink is never followed), then rename over the target."""
+    directory = os.path.dirname(path)
+    handle, temp = tempfile.mkstemp(dir=directory, prefix=".tmp-")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(temp, mode)
+        if gid is not None:
+            os.chown(temp, -1, gid)
+        os.replace(temp, path)
+    except Exception:
+        try:
+            os.unlink(temp)
+        except OSError:
+            pass
+        raise
+
+
+def group_id(name):
+    try:
+        return grp.getgrnam(name).gr_gid
+    except KeyError:
+        raise Failure("write", "group_missing", "group %s does not exist" % name) from None
+
+
+def scrub(text: str, secrets) -> str:
+    for secret in sorted({s for s in secrets if s}, key=len, reverse=True):
+        text = text.replace(secret, "<hidden>").replace(fr_quote(secret), "<hidden>")
+    return text[-800:]
+
+
+def secret_digest(salt: bytes, address: str, secret: str) -> str:
+    """A keyed digest of "this address uses this secret", for comparing a static client with a record without either side printing the secret."""
+    return hmac.new(salt, "\0".join(("static", address, secret)).encode(), hashlib.sha256).hexdigest()
+
+
+# ---------------------------------------------------------------- reading the FreeRADIUS client files (read-only)
+
+CLIENT_START = re.compile(r"(?m)^[ \t]*client[ \t]+([^\s{#]+)[ \t]*\{")
+
+
+def _skip_string(text: str, i: int) -> int:
+    """Index just past the quoted string that starts at text[i] (a double quote honours backslash escapes, a single quote too)."""
+    quote = text[i]
+    i += 1
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] == quote:
+            return i + 1
+        i += 1
+    return len(text)
+
+
+def _block_end(text: str, i: int) -> int:
+    """text[i] is just after the opening brace of a block. Returns the index just past its matching closing brace (or len(text) when it never closes)."""
+    depth = 1
+    while i < len(text):
+        c = text[i]
+        if c == "#":
+            while i < len(text) and text[i] != "\n":
+                i += 1
+            continue
+        if c in "\"'":
+            i = _skip_string(text, i)
+            continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return len(text)
+
+
+def _value_of(raw: str):
+    """The text value of `key = value` as FreeRADIUS reads it, or None when it needs expansion (${...}, %{...}) that cannot be evaluated here."""
+    raw = raw.strip()
+    if not raw:
+        return ""
+    if raw[0] in "\"'":
+        end = _skip_string(raw, 0)
+        inner, quote = raw[1:end - 1], raw[0]
+        if "${" in inner or "%{" in inner:
+            return None
+        if quote == '"':
+            return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t", "r": "\r"}.get(m.group(1), m.group(1)), inner)
+        return inner.replace("\\'", "'").replace("\\\\", "\\")
+    bare = re.split(r"\s+#", raw)[0].split("#")[0].strip()
+    return None if ("${" in bare or "%{" in bare or "$ENV" in bare) else bare
+
+
+def _assignments(body: str) -> dict:
+    """The top-level `key = value` pairs of a client block (a nested section such as `limit { }` is skipped)."""
+    found, depth, i = {}, 0, 0
+    for line in body.splitlines():
+        stripped = line.strip()
+        if depth == 0:
+            match = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$", stripped)
+            if match and not stripped.startswith("#"):
+                found.setdefault(match.group(1), match.group(2))
+        opened = len(re.findall(r"\{", re.sub(r"\"(?:\\.|[^\"])*\"|'(?:\\.|[^'])*'|#.*$", "", stripped)))
+        closed = len(re.findall(r"\}", re.sub(r"\"(?:\\.|[^\"])*\"|'(?:\\.|[^'])*'|#.*$", "", stripped)))
+        depth += opened - closed
+    return found
+
+
+def parse_clients(env: Env) -> list[dict]:
+    """Every `client NAME { ... }` block in clients.conf, clients.d/*.conf and the managed file: name, address, whether the address is a network, the secret (kept in memory only,
+    None when it is an expression), the file and the exact character span of the block. Comments are ignored, so a block the agent commented out is not a client."""
+    sources = [(os.path.join(env.fr_dir, "clients.conf"), "static")]
+    extra = os.path.join(env.fr_dir, "clients.d")
+    if os.path.isdir(extra):
+        sources += [(os.path.join(extra, n), "static") for n in sorted(os.listdir(extra)) if n.endswith(".conf")]
+    sources.append((env.managed_path, "managed"))
+    found = []
+    for path, kind in sources:
+        try:
+            text = open(path, "r", encoding="utf-8", errors="replace").read()
+        except OSError:
+            continue
+        for match in CLIENT_START.finditer(text):
+            end = _block_end(text, match.end())
+            fields = _assignments(text[match.end():max(match.end(), end - 1)])
+            raw_address = fields.get("ipaddr") or fields.get("ipv4addr")
+            address = _value_of(raw_address) if raw_address is not None else None
+            secret = _value_of(fields["secret"]) if "secret" in fields else None
+            if address is None:
+                address = match.group(1) if re.fullmatch(r"[0-9.]+(?:/\d{1,2})?", match.group(1)) else ""
+            found.append({"file": path, "kind": kind, "name": match.group(1), "address": address, "network": "/" in address and not address.endswith("/32"),
+                          "secret": secret, "start": match.start(), "end": end})
+    return found
+
+
+# ---------------------------------------------------------------- the bundle
+
+def load_bundle(env: Env, request: dict, salt: bytes | None):
+    path = env.shared("staged", "bundle.json")
+    try:
+        raw = open(path, "rb").read()
+        bundle = json.loads(raw)
+    except (OSError, ValueError):
+        raise Failure("bundle", "bundle_missing", "no staged bundle to apply") from None
+    base_keys = {"version", "bundle_id", "created_at", "requested_by", "clients"}
+    if not isinstance(bundle, dict) or set(bundle) not in (base_keys, base_keys | {"adopt"}):
+        raise Failure("bundle", "bundle_invalid")
+    if bundle["version"] != 1 or not isinstance(bundle["bundle_id"], str) or not re.fullmatch(r"[0-9a-f]{32}", bundle["bundle_id"]):
+        raise Failure("bundle", "bundle_invalid")
+    digest = hashlib.sha256(canonical(bundle)).hexdigest()
+    if request.get("bundle_id") != bundle["bundle_id"] or not hmac.compare_digest(str(request.get("bundle_sha256", "")), digest):
+        raise Failure("bundle", "bundle_digest_mismatch", "the staged bundle is not the one that was approved")
+    try:
+        created = datetime.strptime(bundle["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        raise Failure("bundle", "bundle_invalid") from None
+    age = (datetime.now(timezone.utc) - created).total_seconds()
+    if age > env.max_age or age < -120:
+        raise Failure("bundle", "bundle_stale", "the staged bundle is %d s old; prepare it again" % age)
+    if not isinstance(bundle["requested_by"], str) or len(bundle["requested_by"]) > 64:
+        raise Failure("bundle", "bundle_invalid")
+    clients = bundle["clients"]
+    if not isinstance(clients, list) or len(clients) > MAX_CLIENTS:
+        raise Failure("bundle", "bundle_invalid", "more than %d clients" % MAX_CLIENTS)
+    seen_addr, seen_id, seen_label = set(), set(), set()
+    checked = []
+    for item in clients:
+        if not isinstance(item, dict) or set(item) != {"id", "name", "address", "secret"}:
+            raise Failure("bundle", "bundle_invalid")
+        ident, name = item["id"], item["name"]
+        if not isinstance(ident, str) or not re.fullmatch(r"[0-9A-Za-z-]{1,40}", ident) or not isinstance(name, str) or not 1 <= len(name) <= 64:
+            raise Failure("bundle", "bundle_invalid")
+        spec = {"id": ident, "name": name, "address": host_address(item["address"]), "secret": checked_secret(item["secret"])}
+        label = label_of(name, ident)
+        if spec["address"] in seen_addr or ident in seen_id or label in seen_label:
+            raise Failure("bundle", "duplicate_client", "two clients share an address, id or name")
+        seen_addr.add(spec["address"]); seen_id.add(ident); seen_label.add(label)
+        checked.append(spec)
+    adopt = bundle.get("adopt", [])
+    if not isinstance(adopt, list) or len(adopt) > MAX_CLIENTS:
+        raise Failure("bundle", "bundle_invalid")
+    bundle["adopt"] = sorted({host_address(a) for a in adopt})
+    for address in bundle["adopt"]:
+        if address not in seen_addr:
+            raise Failure("bundle", "bundle_invalid", "an address to take over has no client in this bundle")
+    return bundle, checked
+
+
+def static_clients(env: Env) -> list[str]:
+    """Addresses the packaged clients.conf (and clients.d) already define: addresses only, never a secret. Commented-out blocks do not count."""
+    found = {c["address"] for c in parse_clients(env) if c["kind"] == "static" and c["address"]}
+    if not found:                                                                 # a file the block reader cannot make sense of: fall back to the plain address lines
+        paths = [os.path.join(env.fr_dir, "clients.conf")]
+        extra = os.path.join(env.fr_dir, "clients.d")
+        if os.path.isdir(extra):
+            paths += [os.path.join(extra, n) for n in sorted(os.listdir(extra)) if n.endswith(".conf")]
+        for path in paths:
+            try:
+                lines = open(path, "r", encoding="utf-8", errors="replace").read().splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                match = re.match(r"^\s*(?:ipaddr|ipv4addr)\s*=\s*([0-9.]+(?:/\d{1,2})?)\s*(?:#.*)?$", line)
+                if match:
+                    found.add(match.group(1))
+    return sorted(found)
+
+
+def _covers(entry: str, ip) -> bool:
+    try:
+        return ip in ipaddress.IPv4Network(entry, strict=False)
+    except ValueError:
+        return False
+
+
+def _group_by_file(takeover) -> dict:
+    grouped: dict = {}
+    for block, _spec in takeover:
+        grouped.setdefault(block["file"], []).append(block)
+    return grouped
+
+
+def covered_by_static(address: str, static: list[str]) -> str | None:
+    ip = ipaddress.IPv4Address(address)
+    for entry in static:
+        try:
+            if ip in ipaddress.IPv4Network(entry, strict=False):
+                return entry
+        except ValueError:
+            continue
+    return None
+
+
+# ---------------------------------------------------------------- firewall: one chain, one rule shape
+
+RULE = re.compile(r"^-A %s -s (\d+\.\d+\.\d+\.\d+)/32 -p udp -m udp --dport (1812|1813) -j ACCEPT$" % CHAIN)
+RULE_BARE = re.compile(r"^-A %s -s (\d+\.\d+\.\d+\.\d+)/32 -p udp --dport (1812|1813) -j ACCEPT$" % CHAIN)
+
+
+def fw_addresses(env: Env):
+    """The addresses allowed by our chain, or None when the chain does not exist. A rule of any other shape is an error, not something to ignore."""
+    result = run([env.iptables, "-S", CHAIN])
+    if result.returncode != 0:
+        return None
+    ports: dict[str, set] = {}
+    for line in result.stdout.splitlines():
+        if line.startswith("-N ") or line.startswith("-P "):
+            continue
+        match = RULE.match(line.strip()) or RULE_BARE.match(line.strip())
+        if not match:
+            raise Failure("firewall", "chain_has_foreign_rule", "unexpected rule in %s" % CHAIN)
+        ports.setdefault(match.group(1), set()).add(int(match.group(2)))
+    return sorted(address for address, seen in ports.items() if seen == set(PORTS))
+
+
+def restore_text(addresses) -> str:
+    lines = ["*filter", ":%s - [0:0]" % CHAIN]
+    for address in sorted(addresses):
+        host_address(address)                                           # a last check on the exact strings that become rules
+        for port in PORTS:
+            lines.append("-A %s -s %s/32 -p udp --dport %d -j ACCEPT" % (CHAIN, address, port))
+    lines.append("COMMIT")
+    return "\n".join(lines) + "\n"
+
+
+def jump_args():
+    return ["INPUT", "-p", "udp", "--dport", "%d:%d" % PORTS, "-j", CHAIN]
+
+
+def fw_ensure_jump(env: Env) -> None:
+    if run([env.iptables, "-C"] + jump_args()).returncode == 0:
+        return
+    listing = run([env.iptables, "-S", "INPUT"])
+    position = None
+    index = 0
+    for line in listing.stdout.splitlines():
+        if not line.startswith("-A INPUT"):
+            continue
+        index += 1
+        if re.search(r"-p udp .*--dport 181[23] .*-j DROP$", line) and position is None:
+            position = index
+    if position is None:
+        result = run([env.iptables, "-A"] + jump_args())
+    else:
+        result = run([env.iptables, "-I", "INPUT", str(position)] + jump_args()[1:])
+    if result.returncode != 0:
+        raise Failure("firewall", "jump_failed", result.stderr.strip()[-200:])
+
+
+def fw_apply(env: Env, addresses) -> None:
+    result = run([env.iptables_restore, "--noflush"], input_text=restore_text(addresses))
+    if result.returncode != 0:
+        raise Failure("firewall", "restore_failed", result.stderr.strip()[-300:])
+    fw_ensure_jump(env)
+    if fw_addresses(env) != sorted(addresses):
+        raise Failure("firewall", "verify_failed", "the chain does not hold exactly the intended addresses")
+
+
+def fw_remove(env: Env) -> None:
+    while run([env.iptables, "-C"] + jump_args()).returncode == 0:
+        run([env.iptables, "-D"] + jump_args())
+    if run([env.iptables, "-S", CHAIN]).returncode == 0:
+        run([env.iptables, "-F", CHAIN])
+        run([env.iptables, "-X", CHAIN])
+
+
+def fw_counters(env: Env) -> dict:
+    result = run([env.iptables, "-L", CHAIN, "-n", "-v", "-x"])
+    counters: dict[str, dict] = {}
+    if result.returncode != 0:
+        return counters
+    for line in result.stdout.splitlines():
+        match = re.match(r"^\s*(\d+)\s+(\d+)\s+ACCEPT\s+(?:udp|17)\s+--\s+\*\s+\*\s+(\d+\.\d+\.\d+\.\d+)\s+\S+\s+udp dpt:(\d+)", line)
+        if match:
+            counters.setdefault(match.group(3), {})[match.group(4)] = {"packets": int(match.group(1)), "bytes": int(match.group(2))}
+    return counters
+
+
+# ---------------------------------------------------------------- freeradius
+
+def fr_check(env: Env, secrets=()) -> tuple[bool, str]:
+    result = run([env.freeradius, "-Cx", "-lstdout", "-d", env.fr_dir], timeout=120)
+    return result.returncode == 0, scrub(result.stdout + result.stderr, secrets)
+
+
+def fr_active(env: Env) -> bool:
+    return run([env.systemctl, "is-active", "freeradius"]).stdout.strip() == "active"
+
+
+def fr_restart(env: Env) -> bool:
+    if run([env.systemctl, "restart", "freeradius"], timeout=120).returncode != 0:
+        return False
+    deadline = time.time() + env.settle
+    while True:
+        if fr_active(env):
+            return True
+        if time.time() >= deadline:
+            return False
+        time.sleep(0.5)
+
+
+def listening(env: Env) -> dict:
+    """Which of UDP 1812 and 1813 have a bound, unconnected socket right now (read from /proc/net/udp and udp6; any local address counts)."""
+    seen = set()
+    for name in ("udp", "udp6"):
+        try:
+            lines = open(os.path.join(env.proc_net, name), "r", encoding="utf-8", errors="replace").read().splitlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            fields = line.split()
+            if len(fields) > 3 and fields[3] == "07" and ":" in fields[1]:
+                try:
+                    seen.add(int(fields[1].rsplit(":", 1)[1], 16))
+                except ValueError:
+                    continue
+    return {str(port): port in seen for port in PORTS}
+
+
+def include_present(env: Env) -> bool:
+    try:
+        text = open(os.path.join(env.fr_dir, "radiusd.conf"), "r", encoding="utf-8", errors="replace").read()
+    except OSError:
+        return False
+    return re.search(r"^\s*\$INCLUDE\s+%s\s*$" % re.escape(MANAGED_NAME), text, re.M) is not None
+
+
+# ---------------------------------------------------------------- state
+
+def private_record(env: Env) -> dict:
+    try:
+        return read_json(env.private("applied.json"))
+    except (OSError, ValueError):
+        return {"clients": [], "bundle_id": None}
+
+
+def _mtime(path):
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return 0.0
+
+
+def freeradius_started_at(env: Env):
+    """When the running FreeRADIUS process started (seconds since the epoch), or None when systemctl does not say."""
+    result = run([env.systemctl, "show", "freeradius", "-p", "ExecMainStartTimestampMonotonic", "-p", "ExecMainStartTimestamp", "--value"])
+    for line in result.stdout.splitlines():
+        line = line.strip()
+        if not line or line == "0":
+            continue
+        for fmt in ("%a %Y-%m-%d %H:%M:%S %Z", "%Y-%m-%dT%H:%M:%SZ"):
+            try:
+                return datetime.strptime(line, fmt).replace(tzinfo=timezone.utc).timestamp()
+            except ValueError:
+                continue
+        try:                                                                  # the test stand-in answers with epoch seconds
+            return float(line)
+        except ValueError:
+            continue
+    return None
+
+
+def config_state(env: Env, salt):
+    """What the files say right now, apart from what the agent applied: the static clients (name, address, a keyed digest of address+secret, never the secret), addresses defined more
+    than once, and whether FreeRADIUS has loaded the files as they are (a file newer than the running process was changed after it started: it is not what serves requests)."""
+    blocks = parse_clients(env)
+    statics = []
+    for block in blocks:
+        if block["kind"] != "static" or not block["address"]:
+            continue
+        digest = secret_digest(salt, block["address"], block["secret"]) if (salt and block["secret"] is not None and not block["network"]) else None
+        statics.append({"name": block["name"], "address": block["address"], "network": block["network"], "digest": digest, "file": os.path.basename(block["file"])})
+    seen, duplicates = {}, set()
+    for block in blocks:
+        if block["address"]:
+            if block["address"] in seen:
+                duplicates.add(block["address"])
+            seen[block["address"]] = block["name"]
+    started = freeradius_started_at(env)
+    changed = max([_mtime(os.path.join(env.fr_dir, "clients.conf")), _mtime(env.managed_path), _mtime(os.path.join(env.fr_dir, "radiusd.conf"))]
+                  + [_mtime(os.path.join(env.fr_dir, "clients.d", n)) for n in (os.listdir(os.path.join(env.fr_dir, "clients.d")) if os.path.isdir(os.path.join(env.fr_dir, "clients.d")) else [])])
+    return {"static_clients": statics, "duplicates": sorted(duplicates),
+            "reload": {"started_at": started, "files_changed_at": changed or None, "stale": bool(started and changed and changed > started + 2)}}
+
+
+def publish_active(env: Env, record: dict, drift) -> None:
+    """The panel-readable view: ids, names, addresses, keyed digests, live firewall counters. No secret."""
+    try:
+        salt = open(env.shared("digest.salt"), "rb").read()
+    except OSError:
+        salt = None
+    state = config_state(env, salt)
+    view = {**state,
+        "version": 1, "helper_version": VERSION, "updated_at": now_iso(), "bundle_id": record.get("bundle_id"),
+        "applied_at": record.get("applied_at"), "clients": [{k: c[k] for k in ("id", "name", "address", "digest")} for c in record.get("clients", [])],
+        "static_addresses": static_clients(env), "include_present": include_present(env), "freeradius_active": fr_active(env),
+        "firewall": {"chain": CHAIN, "counters": fw_counters(env)}, "drift": drift,
+        "capabilities": list(CAPABILITIES), "listening": listening(env),
+    }
+    write_atomic(env.shared("active.json"), json.dumps(view, indent=1, sort_keys=True), 0o644)
+
+
+def drift_of(env: Env, record: dict) -> list[str]:
+    drift = []
+    expected = sorted(c["address"] for c in record.get("clients", []))
+    try:
+        have = fw_addresses(env)
+    except Failure:
+        have = ["?"]
+    if (have or []) != expected:
+        drift.append("firewall_differs")
+    if record.get("managed_sha256"):
+        try:
+            current = hashlib.sha256(open(env.managed_path, "rb").read()).hexdigest()
+        except OSError:
+            current = ""
+        if current != record["managed_sha256"]:
+            drift.append("managed_file_changed")
+    state = config_state(env, None)
+    if state["duplicates"]:
+        drift.append("duplicate_clients")
+    if state["reload"]["stale"]:
+        drift.append("freeradius_not_reloaded")
+    if not fr_active(env):
+        drift.append("freeradius_not_running")
+    return drift
+
+
+def record_result(env: Env, result: dict) -> None:
+    result.setdefault("finished_at", now_iso())
+    write_atomic(env.shared("result.json"), json.dumps(result, indent=1, sort_keys=True), 0o644)
+    with open(env.private("history.jsonl"), "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(result, sort_keys=True) + "\n")
+
+
+def record_restart(env: Env, result: dict) -> None:
+    """The restart's own result file (the activation result in result.json is left alone). No secret can be in it: nothing here ever handles one."""
+    result.setdefault("finished_at", now_iso())
+    result["action"] = "restart"
+    write_atomic(env.shared("restart-result.json"), json.dumps(result, indent=1, sort_keys=True), 0o644)
+    with open(env.private("history.jsonl"), "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(result, sort_keys=True) + "\n")
+
+
+def prune_rollbacks(env: Env) -> None:
+    root = env.private("rollback")
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return
+    for name in names[:-KEEP_ROLLBACKS]:
+        shutil.rmtree(os.path.join(root, name), ignore_errors=True)
+
+
+# ---------------------------------------------------------------- actions
+
+def do_apply(env: Env) -> int:
+    request = {}
+    secrets: list[str] = []
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    snapshot = {"wrote_file": False, "fw_before": None, "fw_touched": False, "text_before": None, "restarted": False, "static_before": {}}
+    gid = None
+    try:
+        try:
+            request = read_json(env.shared("request.json"))
+        except (OSError, ValueError):
+            raise Failure("request", "request_missing", "no readable request") from None
+        if request.get("action") == "inspect":
+            return do_inspect(env)
+        if request.get("action") == "restart":
+            return do_restart(env, request)
+        if request.get("action") != "apply":
+            raise Failure("request", "request_invalid", "unknown action")
+        try:
+            salt = open(env.shared("digest.salt"), "rb").read()
+        except OSError:
+            salt = None
+        bundle, clients = load_bundle(env, request, salt)
+        if salt is None or len(salt) < 16:
+            raise Failure("bundle", "salt_missing", "the digest key is missing")
+        secrets = [c["secret"] for c in clients]
+        if not include_present(env):
+            raise Failure("install", "include_missing", "radiusd.conf does not include %s: the agent is not fully installed" % MANAGED_NAME)
+        static = static_clients(env)
+        record = private_record(env)
+        mine = {c["address"] for c in record.get("clients", [])}
+        adopt = set(bundle.get("adopt", []))
+        static_blocks = [b for b in parse_clients(env) if b["kind"] == "static"]
+        takeover = []                                                     # (block, spec): the static blocks this run comments out, each one approved by name in the bundle
+        for spec in clients:
+            hit = covered_by_static(spec["address"], static)
+            if not hit:
+                continue
+            if spec["address"] not in adopt:
+                raise Failure("bundle", "static_client_exists", "%s is already defined by a static FreeRADIUS client (%s); it is not managed here" % (spec["address"], hit))
+            ip = ipaddress.IPv4Address(spec["address"])
+            covering = [e for e in static if _covers(e, ip)]
+            blocks = [b for b in static_blocks if b["address"] == spec["address"] and not b["network"]]
+            if covering != [spec["address"]] or len(blocks) != 1:
+                raise Failure("bundle", "adopt_ambiguous", "%s is covered by more than one static client or by a network: nothing is taken over" % spec["address"])
+            takeover.append((blocks[0], spec))
+        gid = group_id(env.fr_group)
+
+        # rollback copy first
+        rollback = env.private("rollback", stamp + "-" + bundle["bundle_id"][:8])
+        os.makedirs(rollback, mode=0o700, exist_ok=True)
+        try:
+            snapshot["text_before"] = open(env.managed_path, "r", encoding="utf-8").read()
+            write_atomic(os.path.join(rollback, MANAGED_NAME), snapshot["text_before"], 0o600)
+        except OSError:
+            snapshot["text_before"] = None
+        snapshot["fw_before"] = fw_addresses(env)
+        write_atomic(os.path.join(rollback, "firewall-before.json"), json.dumps(snapshot["fw_before"]), 0o600)
+        write_atomic(os.path.join(rollback, "applied-before.json"), json.dumps(record), 0o600)
+        prune_rollbacks(env)
+
+        new_text = render_file(clients)
+        addresses = sorted(c["address"] for c in clients)
+        changed_file = new_text != snapshot["text_before"] or bool(takeover)
+        before = {c["id"]: c for c in record.get("clients", [])}
+        after = {c["id"]: c for c in clients}
+        digests = {c["id"]: client_digest(salt, c) for c in clients}
+        added = sorted(i for i in after if i not in before)
+        removed = sorted(i for i in before if i not in after)
+        updated = sorted(i for i in after if i in before and before[i].get("digest") != digests[i])
+
+        if changed_file:
+            write_atomic(env.managed_path, new_text, 0o640, gid)
+            snapshot["wrote_file"] = True
+            for path, blocks in _group_by_file(takeover).items():            # the approved static blocks, commented out (never deleted); the originals are kept in the rollback copy
+                original = open(path, "r", encoding="utf-8").read()
+                st = os.stat(path)
+                snapshot["static_before"][path] = (original, st.st_mode & 0o777, st.st_uid, st.st_gid)
+                os.makedirs(os.path.join(rollback, "static"), mode=0o700, exist_ok=True)
+                write_atomic(os.path.join(rollback, "static", os.path.basename(path)), original, 0o600)
+                rewritten = original                                         # file text with secrets: never a name that reaches the result (it once shadowed `updated`)
+                for block in sorted(blocks, key=lambda b: b["start"], reverse=True):
+                    chunk = rewritten[block["start"]:block["end"]]
+                    commented = "".join("# [adopted by AccountingPlus %s] %s" % (stamp, line) for line in chunk.splitlines(True))
+                    rewritten = rewritten[:block["start"]] + commented + rewritten[block["end"]:]
+                write_atomic(path, rewritten, st.st_mode & 0o777, st.st_gid)
+                try:
+                    os.chown(path, st.st_uid, st.st_gid)
+                except OSError:
+                    pass
+            ok, output = fr_check(env, secrets)
+            if not ok:
+                raise Failure("validate", "freeradius_config_invalid", output)
+        if (snapshot["fw_before"] or []) != addresses or snapshot["fw_before"] is None:
+            snapshot["fw_touched"] = True                                # only a firewall change this run actually started is ever rolled back
+            fw_apply(env, addresses)
+        if changed_file:
+            snapshot["restarted"] = True
+            if not fr_restart(env):
+                raise Failure("activate", "freeradius_not_active", "FreeRADIUS did not come back after the restart")
+
+        adopted = list(record.get("adopted", [])) + [{"address": spec["address"], "name": block["name"], "at": now_iso()} for block, spec in takeover]
+        new_record = {
+            "adopted": adopted,
+            "bundle_id": bundle["bundle_id"], "applied_at": now_iso(), "managed_sha256": hashlib.sha256(new_text.encode()).hexdigest(),
+            "clients": [{"id": c["id"], "name": c["name"], "address": c["address"], "digest": digests[c["id"]]} for c in sorted(clients, key=lambda c: c["address"])],
+        }
+        write_atomic(env.private("applied.json"), json.dumps(new_record, indent=1, sort_keys=True), 0o600)
+        publish_active(env, new_record, drift_of(env, new_record))
+        status = "ok" if (changed_file or added or removed or updated) else "noop"
+        record_result(env, {"action": "apply", "status": status, "step": "done", "code": "ok", "message": "", "bundle_id": bundle["bundle_id"],
+                            "changed": {"added": added, "updated": updated, "removed": removed, "adopted": sorted(spec["address"] for _block, spec in takeover)}, "restarted": changed_file})
+        consume(env, bundle=True)
+        return 0
+    except Failure as failure:
+        code = fail(env, request, failure, snapshot, secrets, gid)
+        consume(env, bundle=failure.step != "bundle" or failure.code in {"bundle_stale", "bundle_digest_mismatch"})
+        return code
+    except Exception as error:                                          # an unexpected error is still a failure that must undo what was done
+        code = fail(env, request, Failure("internal", "unexpected_error", scrub("%s: %s" % (type(error).__name__, error), secrets)), snapshot, secrets, gid)
+        consume(env, bundle=True)
+        return code
+
+
+def consume(env: Env, *, bundle: bool) -> None:
+    """The request is always removed (the path unit starts the agent while the file exists); the staged bundle holds secrets and goes with it."""
+    for leftover in ([env.shared("staged", "bundle.json")] if bundle else []) + [env.shared("request.json")]:
+        try:
+            os.unlink(leftover)
+        except OSError:
+            pass
+
+
+def fail(env: Env, request: dict, failure: Failure, snapshot: dict, secrets, gid) -> int:
+    undone, problems = True, []
+    if snapshot.get("wrote_file"):
+        try:
+            if snapshot["text_before"] is None:
+                os.unlink(env.managed_path)
+            else:
+                write_atomic(env.managed_path, snapshot["text_before"], 0o640, gid if gid is not None else group_id(env.fr_group))
+        except Exception as error:
+            undone = False; problems.append("file: %s" % scrub(str(error), secrets))
+    for path, (original, mode, uid, gid_) in (snapshot.get("static_before") or {}).items():
+        try:
+            write_atomic(path, original, mode, gid_)
+            try:
+                os.chown(path, uid, gid_)
+            except OSError:
+                pass
+        except Exception as error:
+            undone = False; problems.append("static file %s: %s" % (os.path.basename(path), scrub(str(error), secrets)))
+    before = snapshot.get("fw_before")
+    if snapshot.get("fw_touched"):
+        # Undo only what this run started, and only if the chain now differs from how it was found (an atomic restore that failed changed nothing).
+        # If the chain held something we did not expect, the run stopped before touching it and it is left exactly as found.
+        try:
+            try:
+                now = fw_addresses(env)
+            except Failure:
+                now = ["?"]
+            if now != before:
+                if before is None:
+                    fw_remove(env)
+                else:
+                    fw_apply(env, before)
+        except Exception as error:
+            undone = False; problems.append("firewall: %s" % scrub(str(error), secrets))
+    if snapshot.get("wrote_file") and snapshot.get("restarted"):
+        if not fr_restart(env):
+            undone = False; problems.append("freeradius did not restart on the previous configuration")
+    changed_something = bool(snapshot.get("wrote_file") or snapshot.get("fw_touched"))
+    status = "failed" if not changed_something else ("rolled_back" if undone else "critical")      # "failed": refused before anything changed
+    record_result(env, {"action": "apply", "status": status, "step": failure.step, "code": failure.code, "message": scrub(failure.message, secrets),
+                        "bundle_id": request.get("bundle_id"), "rollback_problems": problems})
+    try:
+        record = private_record(env)
+        publish_active(env, record, drift_of(env, record))
+    except Exception:
+        pass
+    return 2 if undone else 3
+
+
+def restart_request_problem(env: Env, request: dict) -> str:
+    """"" when the request is exactly what the panel writes for a restart and is fresh; otherwise why it is refused. The request is untrusted input."""
+    if set(request) - RESTART_KEYS or request.get("version") != 1:
+        return "request_invalid"
+    if not isinstance(request.get("request_id"), str) or not RESTART_ID.match(request["request_id"]):
+        return "request_invalid"
+    try:
+        asked = datetime.strptime(request["requested_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (KeyError, TypeError, ValueError):
+        return "request_invalid"
+    age = (datetime.now(timezone.utc) - asked).total_seconds()
+    if age > RESTART_REQUEST_MAX_AGE or age < -60:
+        return "request_stale"
+    return ""
+
+
+def do_restart(env: Env, request: dict) -> int:
+    """The Owner's global FreeRADIUS restart. Order matters: validate the request, check the configuration (an invalid one is NEVER restarted into), restart the one
+    service, then verify it is active and listening on UDP 1812 and 1813. Every outcome is written to restart-result.json; the request is always consumed."""
+    result = {"status": "failed", "step": "request", "code": "request_invalid", "message": "", "request_id": str(request.get("request_id", ""))[:32],
+              "requested_by": str(request.get("requested_by", ""))[:64], "started_at": now_iso(), "active_before": None, "active_after": None,
+              "listening": {str(port): False for port in PORTS}}
+    status = 2
+    try:
+        problem = restart_request_problem(env, request)
+        if problem:
+            result.update(status="refused", code=problem, message="the restart request was refused before anything was done")
+            return 2
+        result["active_before"] = fr_active(env)
+        result["step"] = "check"
+        ok, output = fr_check(env)
+        if not ok:
+            result.update(status="config_invalid", code="config_invalid", message=output or "the FreeRADIUS configuration check failed")
+            return 2                                         # FreeRADIUS is left exactly as it was: not restarted
+        result["step"] = "restart"
+        restarted = run([env.systemctl, "restart", "freeradius"], timeout=120)
+        if restarted.returncode != 0:
+            result.update(status="restart_failed", code="systemctl_failed", message=scrub(restarted.stderr or restarted.stdout, ())[-400:] or "systemctl restart failed")
+        else:
+            result["step"] = "verify"
+            deadline = time.time() + env.settle
+            while True:
+                result["active_after"], result["listening"] = fr_active(env), listening(env)
+                if result["active_after"] and all(result["listening"].values()):
+                    break
+                if time.time() >= deadline:
+                    break
+                time.sleep(0.5)
+            if not result["active_after"]:
+                result.update(status="restart_failed", code="not_active", message="FreeRADIUS is not active after the restart")
+            elif not all(result["listening"].values()):
+                result.update(status="not_listening", code="not_listening",
+                              message="FreeRADIUS is active but not listening on UDP %s" % " and ".join(port for port, up in result["listening"].items() if not up))
+            else:
+                result.update(status="ok", step="done", code="ok", message="")
+                status = 0
+        return status
+    except Exception as error:                                # nothing may leave the request behind, or the path unit would run again at once
+        result.update(status="failed", code="agent_error", message=scrub(str(error), ())[-300:])
+        return 2
+    finally:
+        try:
+            if result["active_after"] is None:                # a refused or invalid request left the service as it was: say how it is
+                result["active_after"], result["listening"] = fr_active(env), listening(env)
+        except Exception:
+            pass
+        record_restart(env, result)
+        try:
+            record = private_record(env)
+            publish_active(env, record, drift_of(env, record))
+        except Exception:
+            pass
+        try:
+            os.unlink(env.shared("request.json"))
+        except OSError:
+            pass
+
+
+def do_inspect(env: Env) -> int:
+    record = private_record(env)
+    publish_active(env, record, drift_of(env, record))
+    record_result(env, {"action": "inspect", "status": "ok", "step": "done", "code": "ok", "message": "", "bundle_id": record.get("bundle_id")})
+    try:
+        os.unlink(env.shared("request.json"))
+    except OSError:
+        pass
+    return 0
+
+
+def do_restore(env: Env) -> int:
+    record = private_record(env)
+    addresses = sorted(c["address"] for c in record.get("clients", []))
+    if addresses:
+        fw_apply(env, addresses)
+    publish_active(env, record, drift_of(env, record))
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("action", choices=("apply", "inspect", "restore"))
+    parser.add_argument("--sync-dir", default="/var/lib/vpnplus-nextgen/radius-sync")
+    parser.add_argument("--state-dir", default="/var/lib/vpnplus-radius-sync")
+    parser.add_argument("--fr-dir", default="/etc/freeradius/3.0")
+    parser.add_argument("--fr-group", default="freerad")
+    parser.add_argument("--freeradius", default="/usr/sbin/freeradius")
+    parser.add_argument("--iptables", default="/usr/sbin/iptables")
+    parser.add_argument("--iptables-restore", default="/usr/sbin/iptables-restore")
+    parser.add_argument("--systemctl", default="/usr/bin/systemctl")
+    parser.add_argument("--settle", type=float, default=15.0)
+    parser.add_argument("--max-age", type=int, default=MAX_AGE_SECONDS)
+    parser.add_argument("--proc-net", default="/proc/net")
+    args = parser.parse_args(argv)
+    env = Env(args)
+    os.makedirs(env.state_dir, mode=0o700, exist_ok=True)
+    os.makedirs(env.private("rollback"), mode=0o700, exist_ok=True)
+    lock = open(env.private("lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    try:
+        return {"apply": do_apply, "inspect": do_inspect, "restore": do_restore}[args.action](env)
+    except Failure as failure:
+        print("vpnplus-radius-sync: %s: %s" % (failure.step, failure.message), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

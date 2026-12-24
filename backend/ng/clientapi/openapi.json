@@ -1,0 +1,3085 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "VPN-Plus Official Client API",
+    "version": "1.0.0",
+    "description": "HTTPS only. Client bearer tokens never authorize Admin endpoints. Profiles require a fresh allowed connect-intent, decided for the requested service: only a session source that service depends on can refuse it with SESSION_STATE_UNAVAILABLE; other unavailable sources are listed as uncounted_sources. No server fan-out. See integration pack for qualified-protocol and session evidence limitations."
+  },
+  "paths": {
+    "/api/client/v1/login": {
+      "post": {
+        "operationId": "post_login",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tokens"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable account-owned resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision/readiness/intent conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/client/v1/link-login": {
+      "post": {
+        "operationId": "post_link_login",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkTokens"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable account-owned resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision/readiness/intent conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkLogin"
+              }
+            }
+          }
+        },
+        "summary": "Sign in with the customer's personal link (the page's Add to app button); no username or password"
+      }
+    },
+    "/api/client/v1/refresh": {
+      "post": {
+        "operationId": "post_refresh",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tokens"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable account-owned resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision/readiness/intent conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Refresh"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/client/v1/logout": {
+      "post": {
+        "operationId": "post_logout",
+        "security": [
+          {
+            "ClientBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OK"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable account-owned resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision/readiness/intent conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/client/v1/sync": {
+      "get": {
+        "operationId": "get_sync",
+        "security": [
+          {
+            "ClientBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sync"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable account-owned resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision/readiness/intent conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "revision",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/client/v1/services": {
+      "get": {
+        "operationId": "get_services",
+        "security": [
+          {
+            "ClientBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Services"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable account-owned resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision/readiness/intent conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/client/v1/sessions": {
+      "get": {
+        "operationId": "get_sessions",
+        "security": [
+          {
+            "ClientBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sessions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable account-owned resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision/readiness/intent conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/client/v1/telegram/{bot_id}/pairing": {
+      "post": {
+        "operationId": "create_telegram_pairing",
+        "security": [
+          {
+            "ClientBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "bot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 36
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One-time private Telegram pairing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "bot_username",
+                    "start_parameter",
+                    "expires_at"
+                  ],
+                  "properties": {
+                    "bot_username": {
+                      "type": "string"
+                    },
+                    "start_parameter": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision/readiness/intent conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "revoke_telegram_pairing",
+        "security": [
+          {
+            "ClientBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "bot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 36
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OK"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/client/v1/sessions/{ident}": {
+      "delete": {
+        "operationId": "delete_sessions_ident",
+        "security": [
+          {
+            "ClientBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OK"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable account-owned resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision/readiness/intent conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "ident",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/client/v1/connect-intent": {
+      "post": {
+        "operationId": "post_connect-intent",
+        "security": [
+          {
+            "ClientBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable account-owned resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision/readiness/intent conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Intent"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/client/v1/services/{ident}/profile": {
+      "get": {
+        "operationId": "get_services_ident_profile",
+        "security": [
+          {
+            "ClientBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable account-owned resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision/readiness/intent conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "ident",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Connect-Intent",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/client/v1/device/challenge": {
+      "post": {
+        "operationId": "post_device_challenge",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceChallenge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable account-owned resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision/readiness/intent conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A fresh single-use value to sign with the device key (public, rate limited).",
+        "description": "RETIRED: kept so a client built for the one-phone rule that still asks for a challenge before it signs in does not break. Nothing is bound to the value."
+      }
+    },
+    "/api/client/v1/advanced-unlock": {
+      "post": {
+        "operationId": "post_advanced_unlock",
+        "security": [
+          {
+            "ClientBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; Cache-Control: no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvancedUnlockResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request / HTTPS required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account access denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unavailable account-owned resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision/readiness/intent conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 8192 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; wait for five-minute bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Client API disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdvancedUnlock"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ClientBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque ca_ token"
+      }
+    },
+    "schemas": {
+      "Login": {
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Username",
+            "type": "string"
+          },
+          "password": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "platform": {
+            "default": "other",
+            "enum": [
+              "ios",
+              "android",
+              "windows",
+              "macos",
+              "other"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "app_version": {
+            "default": "",
+            "maxLength": 64,
+            "title": "App Version",
+            "type": "string"
+          },
+          "device_name": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Device Name",
+            "type": "string"
+          },
+          "device": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "RETIRED (the one-phone-per-customer login rule was cancelled on 2026-11-18). Accepted and ignored: nothing is bound to it and no sign-in is refused because of a phone. A client built for the retired rule may keep sending it.",
+            "properties": {
+              "public_key": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "nonce": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "signature": {
+                "type": "string",
+                "maxLength": 2048
+              }
+            },
+            "required": []
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "Login",
+        "type": "object"
+      },
+      "Refresh": {
+        "additionalProperties": false,
+        "properties": {
+          "refresh_token": {
+            "format": "password",
+            "maxLength": 160,
+            "minLength": 20,
+            "title": "Refresh Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "device": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "RETIRED (see Login.device). Accepted and ignored.",
+            "properties": {
+              "public_key": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "nonce": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "signature": {
+                "type": "string",
+                "maxLength": 2048
+              }
+            },
+            "required": []
+          }
+        },
+        "required": [
+          "refresh_token"
+        ],
+        "title": "Refresh",
+        "type": "object"
+      },
+      "Intent": {
+        "additionalProperties": false,
+        "properties": {
+          "service_id": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Service Id",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service_id",
+          "revision"
+        ],
+        "title": "Intent",
+        "type": "object"
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string",
+                "description": "Optional non-secret hint on a refresh refusal (code stays INVALID_TOKEN). proof_lease_expired: only the 600 s credential-proof lease of an imported-credential session ran out. refresh_replayed: a spent refresh token was presented again (the session is revoked, as always) and the session had not been revoked before. In both cases the client may sign in again with the customer own login. Absent for sessions revoked by logout or by the customer, and for credential-changed sessions. On a 409 with code ONLINE_LIMIT_REACHED the reason is SIMULTANEOUS_LIMIT_REACHED (see Decision.reason)."
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "Tokens": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "token_type": {
+            "const": "Bearer"
+          },
+          "expires_in": {
+            "type": "integer"
+          },
+          "refresh_expires_in": {
+            "type": "integer"
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Identifier of the session this login created (no secret). A client that silently signs in again may revoke its previous session with DELETE /sessions/{id}."
+          }
+        },
+        "required": [
+          "access_token",
+          "refresh_token",
+          "token_type",
+          "expires_in"
+        ],
+        "additionalProperties": false
+      },
+      "Service": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "protocol": {
+            "enum": [
+              "l2tp",
+              "sstp",
+              "ikev2",
+              "openvpn",
+              "wireguard",
+              "vless",
+              "vmess",
+              "trojan",
+              "shadowsocks",
+              "ssh"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "READY",
+              "PENDING"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "protocol",
+          "label",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "Account": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "EXPIRED",
+              "DISABLED"
+            ]
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_online": {
+            "type": "integer"
+          },
+          "classic_max_online": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Independent VPN-Plus Classic admission cap from fresh explicit positive IBSng Group multi_login, intersected with independent local caps. Not the effective IBSng User policy. Null is unknown; absent, NULL, zero and -1 Group values never imply allowance. Session freshness, credentials, lock/expiry, protocol and independent RAS restrictions still apply."
+          },
+          "classic_cap_policy": {
+            "const": "VPNPLUS_GROUP_CAP"
+          },
+          "service_state": {
+            "enum": [
+              "AVAILABLE",
+              "SERVICE_UNAVAILABLE"
+            ]
+          }
+        },
+        "required": [
+          "username",
+          "status",
+          "max_online",
+          "service_state"
+        ],
+        "additionalProperties": false
+      },
+      "Sync": {
+        "type": "object",
+        "properties": {
+          "unchanged": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "account": {
+            "$ref": "#/components/schemas/Account"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Service"
+            }
+          },
+          "config_revision": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "unchanged",
+          "revision"
+        ],
+        "additionalProperties": false
+      },
+      "Services": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Service"
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "services"
+        ],
+        "additionalProperties": false
+      },
+      "Decision": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "enum": [
+              "ALLOWED",
+              "ACCOUNT_EXPIRED",
+              "ACCOUNT_DISABLED",
+              "ONLINE_LIMIT_REACHED",
+              "SESSION_STATE_UNAVAILABLE",
+              "SERVICE_NOT_AVAILABLE",
+              "SERVICE_NOT_READY",
+              "PROFILE_REFRESH_REQUIRED"
+            ]
+          },
+          "intent_id": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "missing_sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "uncounted_sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "SIMULTANEOUS_LIMIT_REACHED"
+            ],
+            "description": "Optional, only with state ONLINE_LIMIT_REACHED. SIMULTANEOUS_LIMIT_REACHED: the account's simultaneous-connection allowance (its effective Multi-Login: the customer's own value when set, else its group's, shared by every protocol) is used up, so this EXTRA connection is refused; connections that already exist are never touched. The app words it as 'your account has reached its simultaneous connection limit: disconnect an active VPN connection and try again' and makes no claim about devices. The same value is returned as error.reason on the 409 of GET /services/{id}/profile when the refusal happens at the hand-out of the profile. An app that does not know the field behaves as before (the legacy reasons ACCOUNT_ONLINE_ELSEWHERE and ANOTHER_CONNECTION_ACTIVE of the first single-connection release are no longer sent)."
+          },
+          "active": {
+            "type": "integer",
+            "description": "Only with state ONLINE_LIMIT_REACHED: how many connections of this account are counted now (each connection once, across Classic, WireGuard and proxy). Show it only together with maximum."
+          },
+          "maximum": {
+            "type": "integer",
+            "description": "Only with state ONLINE_LIMIT_REACHED: the account's effective Multi-Login. -1 means no limit."
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "Endpoint": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "transport": {
+            "enum": [
+              "udp",
+              "tcp"
+            ]
+          },
+          "priority": {
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hostname",
+          "port",
+          "transport",
+          "priority",
+          "enabled",
+          "label"
+        ],
+        "additionalProperties": false
+      },
+      "L2TPProfile": {
+        "type": "object",
+        "properties": {
+          "hostname": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "auth": {
+            "enum": [
+              "mschapv2",
+              "eap-mschapv2"
+            ]
+          },
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          },
+          "psk": {
+            "type": "string"
+          },
+          "servers": {
+            "type": "array",
+            "description": "Every enabled L2TP/IPsec subdomain with ITS OWN IPsec pre-shared key (hostname/psk above = the first of them, for older apps).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "hostname": {
+                  "type": "string"
+                },
+                "psk": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "hostname",
+                "psk"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "hostname",
+          "port",
+          "auth",
+          "username",
+          "password",
+          "psk"
+        ],
+        "additionalProperties": false
+      },
+      "SSTPProfile": {
+        "type": "object",
+        "properties": {
+          "hostname": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "auth": {
+            "enum": [
+              "mschapv2",
+              "eap-mschapv2"
+            ]
+          },
+          "server_name": {
+            "type": "string"
+          },
+          "ca_certificate": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          },
+          "endpoints": {
+            "type": "array",
+            "description": "Every enabled server of this service, as subdomains. The app resolves them, pings each, picks one of the responding ones at random and falls back to another on a failed connection. hostname/port above describe the first one for apps that predate the list.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "hostname": {
+                  "type": "string"
+                },
+                "server_name": {
+                  "type": "string",
+                  "description": "Only when the server's certificate identity is not its own hostname (an approved legacy address)."
+                }
+              },
+              "required": [
+                "hostname"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "hostname",
+          "port",
+          "auth",
+          "server_name",
+          "ca_certificate",
+          "username",
+          "password"
+        ],
+        "additionalProperties": false
+      },
+      "IKEv2Profile": {
+        "type": "object",
+        "properties": {
+          "hostname": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "auth": {
+            "enum": [
+              "mschapv2",
+              "eap-mschapv2"
+            ]
+          },
+          "remote_id": {
+            "type": "string"
+          },
+          "ca_certificate": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          },
+          "endpoints": {
+            "type": "array",
+            "description": "Every enabled server of this service, as subdomains. The app resolves them, pings each, picks one of the responding ones at random and falls back to another on a failed connection. hostname/port above describe the first one for apps that predate the list.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "hostname": {
+                  "type": "string"
+                },
+                "remote_id": {
+                  "type": "string",
+                  "description": "Only when the server's certificate identity is not its own hostname (an approved legacy address)."
+                }
+              },
+              "required": [
+                "hostname"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "hostname",
+          "port",
+          "auth",
+          "remote_id",
+          "ca_certificate",
+          "username",
+          "password"
+        ],
+        "additionalProperties": false
+      },
+      "OpenVPNProfile": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "template": {
+            "type": "object",
+            "properties": {
+              "directives": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "inline": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "directives",
+              "inline"
+            ],
+            "additionalProperties": false
+          },
+          "endpoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Endpoint"
+            }
+          }
+        },
+        "required": [
+          "username",
+          "password",
+          "template",
+          "endpoints"
+        ],
+        "additionalProperties": false
+      },
+      "WireGuardProfile": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "const": "wg-quick"
+          },
+          "config": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "config"
+        ],
+        "additionalProperties": false
+      },
+      "ProxyProfile": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "const": "proxy-uri"
+          },
+          "protocol": {
+            "enum": [
+              "vless",
+              "vmess",
+              "trojan",
+              "shadowsocks"
+            ]
+          },
+          "uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "protocol",
+          "uri"
+        ],
+        "additionalProperties": false
+      },
+      "Profile": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "service_id": {
+                "type": "string"
+              },
+              "protocol": {
+                "const": "l2tp"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/L2TPProfile"
+              }
+            },
+            "required": [
+              "version",
+              "service_id",
+              "protocol",
+              "revision",
+              "profile"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "service_id": {
+                "type": "string"
+              },
+              "protocol": {
+                "const": "sstp"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/SSTPProfile"
+              }
+            },
+            "required": [
+              "version",
+              "service_id",
+              "protocol",
+              "revision",
+              "profile"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "service_id": {
+                "type": "string"
+              },
+              "protocol": {
+                "const": "ikev2"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/IKEv2Profile"
+              }
+            },
+            "required": [
+              "version",
+              "service_id",
+              "protocol",
+              "revision",
+              "profile"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "service_id": {
+                "type": "string"
+              },
+              "protocol": {
+                "const": "openvpn"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/OpenVPNProfile"
+              }
+            },
+            "required": [
+              "version",
+              "service_id",
+              "protocol",
+              "revision",
+              "profile"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "service_id": {
+                "type": "string"
+              },
+              "protocol": {
+                "const": "wireguard"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/WireGuardProfile"
+              }
+            },
+            "required": [
+              "version",
+              "service_id",
+              "protocol",
+              "revision",
+              "profile"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "service_id": {
+                "type": "string"
+              },
+              "protocol": {
+                "const": "vless"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/ProxyProfile"
+              }
+            },
+            "required": [
+              "version",
+              "service_id",
+              "protocol",
+              "revision",
+              "profile"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "service_id": {
+                "type": "string"
+              },
+              "protocol": {
+                "const": "vmess"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/ProxyProfile"
+              }
+            },
+            "required": [
+              "version",
+              "service_id",
+              "protocol",
+              "revision",
+              "profile"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "service_id": {
+                "type": "string"
+              },
+              "protocol": {
+                "const": "trojan"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/ProxyProfile"
+              }
+            },
+            "required": [
+              "version",
+              "service_id",
+              "protocol",
+              "revision",
+              "profile"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "service_id": {
+                "type": "string"
+              },
+              "protocol": {
+                "const": "shadowsocks"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/ProxyProfile"
+              }
+            },
+            "required": [
+              "version",
+              "service_id",
+              "protocol",
+              "revision",
+              "profile"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "service_id": {
+                "type": "string"
+              },
+              "protocol": {
+                "const": "ssh"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "profile": {
+                "$ref": "#/components/schemas/SSHProfile"
+              }
+            },
+            "required": [
+              "version",
+              "service_id",
+              "protocol",
+              "revision",
+              "profile"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "OK": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "VPNSession": {
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "connected_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "const": "ONLINE"
+          }
+        },
+        "required": [
+          "protocol",
+          "source",
+          "connected_at",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "SessionState": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "enum": [
+              "READY",
+              "SESSION_STATE_UNAVAILABLE"
+            ]
+          },
+          "online_count": {
+            "type": "integer"
+          },
+          "missing_sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VPNSession"
+            }
+          },
+          "counting": {
+            "type": "string"
+          },
+          "connections": {
+            "type": "object",
+            "description": "The account's simultaneous-connection allowance right now. Present on current servers; an app that does not know it ignores it. Show 'active / maximum' ONLY when complete is true: when it is false a router or panel reading is too old, so the active number is not a real-time count and must not be shown as one.",
+            "properties": {
+              "active": {
+                "type": "integer"
+              },
+              "maximum": {
+                "type": "integer",
+                "description": "The effective Multi-Login; -1 means no limit."
+              },
+              "complete": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "active",
+              "maximum",
+              "complete"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "state",
+          "online_count",
+          "missing_sources",
+          "sessions",
+          "counting"
+        ],
+        "additionalProperties": false
+      },
+      "ClientSession": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "app_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "type": "string"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "last_seen_at",
+          "revoked_at"
+        ],
+        "additionalProperties": false
+      },
+      "ServiceAdmission": {
+        "type": "object",
+        "properties": {
+          "service_id": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "READY",
+              "SESSION_STATE_UNAVAILABLE"
+            ]
+          },
+          "missing_sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "uncounted_sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "service_id",
+          "protocol",
+          "state",
+          "missing_sources",
+          "uncounted_sources"
+        ],
+        "additionalProperties": false
+      },
+      "Volume": {
+        "type": "object",
+        "properties": {
+          "policy": {
+            "const": "VOLUME_AND_EXPIRY"
+          },
+          "state": {
+            "enum": [
+              "ACTIVE",
+              "EXHAUSTED",
+              "EXPIRED"
+            ]
+          },
+          "quota_bytes": {
+            "type": "integer"
+          },
+          "used_bytes": {
+            "type": "integer"
+          },
+          "remaining_bytes": {
+            "type": "integer"
+          },
+          "expires_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy",
+          "state",
+          "quota_bytes",
+          "used_bytes",
+          "remaining_bytes",
+          "expires_at"
+        ],
+        "additionalProperties": false
+      },
+      "UsageScope": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "enum": [
+              "proxy",
+              "wireguard",
+              "classic"
+            ]
+          },
+          "used_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "quota_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "remaining_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "quota_state": {
+            "enum": [
+              "SET",
+              "NONE",
+              "UNKNOWN"
+            ]
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiry_state": {
+            "enum": [
+              "SET",
+              "NONE",
+              "UNKNOWN"
+            ]
+          },
+          "policy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "scope",
+          "used_bytes",
+          "quota_bytes",
+          "remaining_bytes",
+          "quota_state",
+          "expires_at",
+          "expiry_state",
+          "policy",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "Sessions": {
+        "type": "object",
+        "properties": {
+          "client_sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientSession"
+            }
+          },
+          "vpn_sessions": {
+            "$ref": "#/components/schemas/SessionState"
+          },
+          "service_admission": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceAdmission"
+            }
+          },
+          "volume": {
+            "$ref": "#/components/schemas/Volume"
+          },
+          "usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageScope"
+            }
+          }
+        },
+        "required": [
+          "client_sessions",
+          "vpn_sessions"
+        ],
+        "additionalProperties": false
+      },
+      "DeviceChallenge": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "nonce",
+          "expires_in"
+        ],
+        "properties": {
+          "nonce": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer"
+          }
+        }
+      },
+      "AdvancedUnlock": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdvancedUnlockResult": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SSHProfile": {
+        "type": "object",
+        "description": "An SSH account on the customer's Shahan SSH server. The app logs in with it and carries the device's TCP connections and DNS through SSH direct-tcpip channels.",
+        "properties": {
+          "format": {
+            "const": "ssh"
+          },
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          }
+        },
+        "required": [
+          "format",
+          "host",
+          "port",
+          "username",
+          "password"
+        ],
+        "additionalProperties": false
+      },
+      "LinkLogin": {
+        "type": "object",
+        "properties": {
+          "link_token": {
+            "type": "string",
+            "minLength": 20,
+            "maxLength": 80,
+            "description": "The token after #/ in the personal link (/c#<token>)"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "platform": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "app_version": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "device_name": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "link_token"
+        ],
+        "additionalProperties": false
+      },
+      "LinkTokens": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "token_type": {
+            "const": "Bearer"
+          },
+          "expires_in": {
+            "type": "integer"
+          },
+          "refresh_expires_in": {
+            "type": "integer"
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Identifier of the session this login created (no secret). A client that silently signs in again may revoke its previous session with DELETE /sessions/{id}."
+          },
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only when the personal link shows the password; the app stores it as after a password sign-in"
+          }
+        },
+        "required": [
+          "access_token",
+          "refresh_token",
+          "token_type",
+          "expires_in",
+          "username"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

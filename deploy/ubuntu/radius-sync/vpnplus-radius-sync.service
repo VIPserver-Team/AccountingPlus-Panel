@@ -1,0 +1,18 @@
+[Unit]
+Description=AccountingPlus RADIUS activation (applies one Owner-approved request)
+After=network.target
+
+[Service]
+Type=oneshot
+# No User= line on purpose: root is the default for a system service. With an explicit User=root and ProtectKernelModules=yes + NoNewPrivileges=yes,
+# systemd trims the capabilities and FreeRADIUS can no longer switch to its own user ('Failed switching to uid freerad'): measured on the server.
+ExecStart=/usr/local/sbin/vpnplus-radius-sync apply
+TimeoutStartSec=300
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectSystem=strict
+# The only places it may write: the FreeRADIUS directory (one managed file), the shared request/result directory, its own private state, and /run for iptables' lock.
+ReadWritePaths=/etc/freeradius/3.0 /var/lib/vpnplus-nextgen/radius-sync /var/lib/vpnplus-radius-sync /run

@@ -1,0 +1,63 @@
+/* Layout helpers for the Sanaei / server screens. Everything is opt-in (a class on the element): the shared table, dialog and form rules are not changed, so no other page moves.
+   Loaded after galaxy.css, so these win on order at equal specificity. */
+
+/* a wide table keeps its columns and scrolls inside its .table-wrap instead of squeezing a word per line */
+.page table.sx-wide { min-inline-size: 880px; }
+.page table.sx-wide-xl { min-inline-size: 1120px; }
+.page table.sx-wide td, .page table.sx-wide-xl td { white-space: nowrap; }
+.page table.sx-wide td.sx-name, .page table.sx-wide-xl td.sx-name { white-space: normal; min-inline-size: 13rem; overflow-wrap: anywhere; }
+.page table.sx-wide td.sx-wrap, .page table.sx-wide-xl td.sx-wrap { white-space: normal; min-inline-size: 12rem; }
+
+/* a long explanation inside a table cell folds behind one word instead of making the row a screen tall */
+.sx-why { display: inline-block; max-inline-size: 36ch; vertical-align: middle; white-space: normal; }
+.sx-why > summary { cursor: pointer; color: var(--danger, #e5675d); font-size: 13px; }
+.sx-why > p { margin: 4px 0 0; overflow-wrap: anywhere; }
+
+/* tables inside a dialog keep their result column on one line and scroll sideways when the screen is narrow */
+.dialog table.sx-dialog-table { min-inline-size: 440px; }
+.dialog table.sx-dialog-table td, .dialog table.sx-dialog-table th { white-space: nowrap; }
+.dialog table.sx-dialog-table td.sx-wrap { white-space: normal; min-inline-size: 10rem; }
+
+/* a .table-wrap that opts in (sx-cq) reports its own width to the rules below, so a table turns into cards when IT is too narrow for its columns (a sidebar, a tablet, a phone), not when the screen is */
+.table-wrap.sx-cq { container-type: inline-size; }
+.page table.sx-wide td.sx-fold { white-space: normal; min-inline-size: 7rem; }
+.page table.sx-cards:not(.view):not(.plain) thead th { white-space: normal; }          /* outranks the shared nowrap header rule, so a long heading folds instead of widening its column */
+.page table.sx-cards td.actions { white-space: normal; }
+
+/* the panel list becomes one card per panel when it is narrower than its columns (the same pattern as the server list); the actions stay one tap away instead of hiding at the end of a scrolling row */
+@container (max-width: 1200px) {
+  .page table.sx-cards { min-inline-size: 0; }
+  .page table.sx-cards thead { display: none; }
+  .page table.sx-cards, .page table.sx-cards tbody, .page table.sx-cards tr, .page table.sx-cards td { display: block; inline-size: 100%; }
+  .page table.sx-cards tr { padding: 10px 12px; border-block-end: 1px solid var(--line); }
+  .page table.sx-cards td { height: auto !important; padding: 3px 0 !important; border: 0 !important; white-space: normal; overflow-wrap: anywhere; }
+  .page table.sx-cards td[data-label]::before { content: attr(data-label) ": "; color: var(--ink-3); font-size: 13px; }
+  .page table.sx-cards td.sx-name { font-size: 15px; min-inline-size: 0; }
+  .page table.sx-cards td.actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 6px; white-space: normal; }
+  .page table.sx-cards td.actions button { margin: 0; }
+  .page table.sx-cards tr.chosen { box-shadow: inset 3px 0 0 var(--accent, #6d8cff); }
+  html[dir="rtl"] .page table.sx-cards tr.chosen { box-shadow: inset -3px 0 0 var(--accent, #6d8cff); }
+}
+
+/* bulk bar, filters and pager: controls wrap, never run off the screen */
+.sx-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.sx-controls > * { min-inline-size: 0; max-inline-size: 100%; }
+.sx-controls select { max-inline-size: 100%; }
+@media (max-width: 760px) {
+  .sx-controls > .spacer { flex-basis: 100%; block-size: 0; }
+  .sx-controls > select, .sx-controls > .danger, .sx-controls > .primary { flex: 1 1 12rem; }
+}
+
+/* the panel name opens the panel: on a narrow screen that is the first thing in reach, before the actions at the end of the row */
+.sx-open { all: unset; cursor: pointer; text-align: start; color: inherit; font: inherit; overflow-wrap: anywhere; }
+.sx-open:hover b { text-decoration: underline; }
+.sx-open:focus-visible { outline: 2px solid var(--accent, #6d8cff); outline-offset: 2px; border-radius: 3px; }
+
+/* the Owner's switch for bulk changes to real panels: one tidy line, a short note under it */
+.sx-live { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.sx-live > p { flex-basis: 100%; margin: 0; }
+.sx-off { color: var(--danger, #e5675d); }
+.sx-on { color: var(--ok, #3fb68b); }
+
+/* the panel list: the server the panel lives on is a second line under the name, not a column */
+.page table.sx-cards .sx-via { display: block; }

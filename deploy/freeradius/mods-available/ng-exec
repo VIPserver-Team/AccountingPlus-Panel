@@ -1,0 +1,35 @@
+# FreeRADIUS calls NextGen on localhost. The token stays in the token file.
+exec ng_authorize {
+	wait = yes
+	program = "/usr/bin/python3 /usr/local/lib/vpnplus-nextgen/bridge.py authorize %{Packet-Authentication-Vector}"
+	input_pairs = request
+	output_pairs = reply
+	shell_escape = yes
+	timeout = 8
+}
+
+exec ng_nt_password {
+	wait = yes
+	program = "/usr/bin/python3 /usr/local/lib/vpnplus-nextgen/ntlm_auth.py --attributes --username=%{mschap:User-Name} --challenge=%{mschap:Challenge} --nt-response=%{mschap:NT-Response} --nas-ip=%{NAS-IP-Address} --calling-station=%{Calling-Station-Id} --acct-session=%{Acct-Session-Id}"
+	input_pairs = request
+	output_pairs = config
+	shell_escape = yes
+	timeout = 8
+}
+
+exec ng_eap_class {
+	wait = yes
+	program = "/usr/bin/python3 /usr/local/lib/vpnplus-nextgen/eap_class.py --username=%{User-Name} --nas-ip=%{NAS-IP-Address}"
+	input_pairs = request
+	output_pairs = reply
+	shell_escape = yes
+	timeout = 8
+}
+exec ng_accounting {
+	wait = yes
+	program = "/usr/bin/python3 /usr/local/lib/vpnplus-nextgen/bridge.py accounting %{Packet-Authentication-Vector} epoch=%{integer:Event-Timestamp}"
+	input_pairs = request
+	output_pairs = reply
+	shell_escape = yes
+	timeout = 8
+}

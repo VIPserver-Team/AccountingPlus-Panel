@@ -1,0 +1,19 @@
+[Unit]
+Description=AccountingPlus RADIUS client firewall chain (restore at boot)
+After=network.target vpnplus-radius-firewall.service
+Wants=vpnplus-radius-firewall.service
+
+[Service]
+Type=oneshot
+# No User= line on purpose: root is the default for a system service. With an explicit User=root and ProtectKernelModules=yes + NoNewPrivileges=yes,
+# systemd trims the capabilities and FreeRADIUS can no longer switch to its own user ('Failed switching to uid freerad'): measured on the server.
+ExecStart=/usr/local/sbin/vpnplus-radius-sync restore
+RemainAfterExit=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vpnplus-nextgen/radius-sync /var/lib/vpnplus-radius-sync /run
+
+[Install]
+WantedBy=multi-user.target
