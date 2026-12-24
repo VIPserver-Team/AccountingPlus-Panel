@@ -29,8 +29,11 @@ jobs:
       - name: SDK parts the build needs
         run: |
           set -euo pipefail
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0" >/dev/null
+          set +o pipefail
+          yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          set -o pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0" | tail -3
+          ls "$ANDROID_HOME/platforms"
       - name: Build a test APK from the kit (fills the Gradle cache)
         run: |
           set -euo pipefail
@@ -41,6 +44,19 @@ jobs:
             -PappPackage=net.example.accountingplus -PappVersionName=1.0.0 -PappVersionCode=1 -PaccountingUrl=https://panel.example.com \
             -PaccountingBackupUrl=https://reserve.example.com
           find app/build/outputs/apk -name '*.apk' -exec ls -la {} \;
+      - name: Two-address failover unit tests of the app's API client
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64" GRADLE_USER_HOME="$RUNNER_TEMP/gradle-home"
+          cd "$RUNNER_TEMP/kit"
+          ./gradlew --no-daemon -q :core:network:test --tests '*AccountingFailoverTest*' --tests '*AccountingClientTest*'
+          python3 - <<'PY'
+          import pathlib, re
+          for f in pathlib.Path("core/network/build/test-results").rglob("*.xml"):
+              head = f.read_text()[:400]
+              m = re.search(r'tests="(\d+)".*?failures="(\d+)".*?errors="(\d+)"', head, re.S)
+              print(f.name, m.groups() if m else head[:120])
+          PY
       - name: Package the toolchain
         run: |
           set -euo pipefail
