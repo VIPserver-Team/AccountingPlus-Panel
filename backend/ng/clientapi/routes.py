@@ -56,6 +56,15 @@ class LinkLogin(BaseModel):
     device_name: str | None = Field(default=None, max_length=100)
 
 
+class AppBuilderBody(BaseModel):
+    app_name: str | None = Field(default=None, max_length=30)
+    package: str | None = Field(default=None, max_length=128)
+    version_name: str | None = Field(default=None, max_length=24)
+    version_code: int | None = None
+    primary: str | None = Field(default=None, max_length=253)
+    reserved: str | None = Field(default=None, max_length=253)
+
+
 class Refresh(BaseModel):
     refresh_token: str = Field(min_length=1, max_length=200)
     device: dict | None = None             # RETIRED, accepted and ignored (see Login.device)
@@ -311,6 +320,39 @@ def register(app: FastAPI, api: ClientApi, actor, subscriptions: SubscriptionDel
         return _guard(lambda: api.openvpn.set_enabled(current, body.enabled))
 
     # -- the shared unlock password of the app's hidden Advanced Profiles (administrator API; the password itself is never returned)
+
+    # -- the addresses the app uses (no sign-in: the app reads them over its current TLS-validated address) and the Android App Builder
+    from ng.clientapi.app_builder import AppBuilder
+    builder = getattr(app.state, "app_builder", None) or AppBuilder()
+    app.state.app_builder = builder
+
+    @app.get("/api/client/v1/endpoints")
+    def endpoints():
+        return ok(builder.endpoints())
+
+    @app.get("/api/app-builder")
+    def app_builder_view(current=Depends(actor)):
+        return _guard(lambda: builder.view(current))
+
+    @app.put("/api/app-builder")
+    def app_builder_save(body: AppBuilderBody, current=Depends(actor)):
+        return _guard(lambda: builder.save(current, body.model_dump(exclude_none=True)))
+
+    @app.put("/api/app-builder/logo")
+    async def app_builder_logo(request: Request, current=Depends(actor)):
+        data = await request.body()
+        return _guard(lambda: builder.set_logo(current, data))
+
+    @app.post("/api/app-builder/builds")
+    def app_builder_build(current=Depends(actor)):
+        return _guard(lambda: builder.request_build(current))
+
+    @app.get("/api/app-builder/builds/{ident}/{kind}")
+    def app_builder_artifact(ident: str, kind: str, current=Depends(actor)):
+        path = _guard(lambda: builder.artifact(current, ident, kind))
+        if kind == "apk":
+            return FileResponse(path, filename=f"app-{ident}.apk", media_type="application/vnd.android.package-archive", headers=HEADERS)
+        return PlainTextResponse(path.read_text(errors="replace")[-200_000:], headers=HEADERS)
 
     @app.get("/api/client-app/advanced-password")
     def advanced_password_status(current=Depends(actor)):

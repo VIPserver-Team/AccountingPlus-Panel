@@ -1,0 +1,55 @@
+name: Android App Builder toolchain
+# Builds the offline toolchain the Android App Builder of every AccountingPlus installation uses: the Android SDK parts and the complete Gradle
+# dependency cache for the release's Android source kit. Servers in regions where Google's Android downloads are not served then build with
+# `gradle --offline` from GitHub alone. The run also builds a test APK from the kit, which proves the kit compiles.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag that holds accountingplus-android-kit-*.tar.gz
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  toolchain:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Download and verify the kit
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'accountingplus-android-kit-*.tar.gz' -p SHA256SUMS -D "$RUNNER_TEMP/rel"
+          cd "$RUNNER_TEMP/rel" && grep 'android-kit' SHA256SUMS | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/kit" && tar -xzf accountingplus-android-kit-*.tar.gz -C "$RUNNER_TEMP/kit"
+      - name: SDK parts the build needs
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0" >/dev/null
+      - name: Build a test APK from the kit (fills the Gradle cache)
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64" GRADLE_USER_HOME="$RUNNER_TEMP/gradle-home"
+          cd "$RUNNER_TEMP/kit"
+          chmod +x gradlew
+          ./gradlew --no-daemon -q :app:assembleProdRelease -PprebuiltNative="$RUNNER_TEMP/kit/native" -PbuiltInServers=false \
+            -PappPackage=net.example.accountingplus -PappVersionName=1.0.0 -PappVersionCode=1 -PaccountingUrl=https://panel.example.com \
+            -PaccountingBackupUrl=https://reserve.example.com
+          find app/build/outputs/apk -name '*.apk' -exec ls -la {} \;
+      - name: Package the toolchain
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir -p tc/sdk && cp -a "$ANDROID_HOME/licenses" "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" tc/sdk/
+          find tc/sdk/platforms -mindepth 1 -maxdepth 1 ! -name android-37 -exec rm -rf {} +
+          find tc/sdk/build-tools -mindepth 1 -maxdepth 1 ! -name '3[5-9]*' -exec rm -rf {} +       # whatever the Android Gradle plugin picked is 35 or newer
+          mkdir -p tc/gradle-home/caches && cp -a gradle-home/wrapper tc/gradle-home/ && cp -a gradle-home/caches/modules-2 tc/gradle-home/caches/
+          rm -rf tc/gradle-home/caches/modules-2/*.lock tc/gradle-home/caches/modules-2/gc.properties
+          name="accountingplus-android-toolchain-$TAG.tar.gz"
+          tar -czf "$name" -C tc . && sha256sum "$name" > "$name.sha256" && ls -la "$name"
+          gh release upload "$TAG" "$name" "$name.sha256" -R "$GITHUB_REPOSITORY" --clobber
