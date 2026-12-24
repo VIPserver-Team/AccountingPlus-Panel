@@ -69,6 +69,7 @@ const sections = [
     { to: "/telegram", key: "tg_nav", icon: "online", perm: "telegram.read", sub: [["bots", "tg_tabBots"], ["egress", "tg_tabEgress", true], ["menus", "mb_tab", true], ["health", "tg_tabHealth"]] },
     { to: "/backups", key: "backupRestore", icon: "archive", perm: "backups.read" },
     { to: "/app-builder", key: "ab_nav", icon: "phone", owner: true },
+    { to: "/domains", key: "ds_nav", icon: "globe", owner: true },
     { to: "/import", key: "im_nav", icon: "download", owner: true },
     { to: "/settings", key: "settings", icon: "sliders", sub: [["modules", "set_tab_modules"], ["system", "set_tab_system"], ["account", "set_tab_account"], ["enforcement", "set_tab_enforcement", true]] },
     { to: "/account", key: "acct_nav", icon: "user", owner: true },

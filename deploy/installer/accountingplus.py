@@ -958,6 +958,7 @@ def install(source, config_file=None):
         write('/usr/local/bin/accountingplus', '#!/bin/sh\nexec /usr/bin/python3 /usr/local/lib/accountingplus/accountingplus.py "$@"\n', 0o755)
         write('/usr/local/bin/vip', VIP_WRAPPER, 0o755)
         run(['systemctl', 'daemon-reload'])
+        install_domain_agent()
         run(['systemctl', 'enable', '--now', *SERVICES])
         wait_api()
         stage = 'domain-and-ssl'
@@ -1235,6 +1236,7 @@ def upgrade(config, archive, checksum, acknowledge, interactive=False):
                 write(Path('/usr/local/lib/accountingplus') / name,
                       (release / 'deploy/installer' / name).read_bytes(), 0o644)
             write('/usr/local/bin/vip', VIP_WRAPPER, 0o755)
+            install_domain_agent()
             if telegram:
                 run(['systemctl', 'start', *telegram])
             print('Upgrade verified; recovery backup: ' + str(recovery))
@@ -1727,6 +1729,123 @@ def import_signing_key():
     say('Signing key imported.')
 
 
+DOMAIN_OPS = STATE / 'domain-ops'
+DOMAIN_AGENT = 'accountingplus-domain-agent'
+PANEL_ACTIONS = {'status', 'set_reserved', 'activate_reserved', 'promote_reserved', 'set_backup', 'renew', 'autorenew_on', 'autorenew_off'}
+
+
+def promote_to(config, value, keep_old):
+    """Non-interactive promotion (the panel's request): the new name must already resolve here; one certificate for every name."""
+    new = dict(config, host=value, backup_host=config['host'] if keep_old else '', reserved_host='' if value == config.get('reserved_host') else config.get('reserved_host', ''))
+    if new['backup_host'] == value:
+        new['backup_host'] = ''
+    dns_check(new)
+    previous = SITE.read_text()
+    try:
+        certificate(new)
+        apply_nginx(nginx(new))
+        health(new)
+        save(new)
+    except Exception:
+        apply_nginx(previous)
+        raise
+
+
+def domain_status(config):
+    try:
+        found = cert_dates(config)
+    except Error:
+        found = None
+    last = ''
+    log_file = Path('/var/log/letsencrypt/letsencrypt.log')
+    if log_file.exists():
+        lines = [line for line in log_file.read_text(errors='replace').splitlines() if re.search(r'renew|Congratulations|error', line, re.I)]
+        last = lines[-1][:300] if lines else ''
+    return {'primary': config['host'], 'backup': config.get('backup_host') or '', 'reserved': config.get('reserved_host') or '', 'ssl': bool(config.get('ssl')),
+            'issued': found['issued'].isoformat() if found else None, 'expires': found['expires'].isoformat() if found else None,
+            'days_left': found['days'] if found else None, 'names': found['names'] if found else [], 'auto_renewal': renewal_enabled(),
+            'last_renewal_log': last, 'checked_at': dt.datetime.now(dt.timezone.utc).isoformat()}
+
+
+def domain_agent():
+    """Root side of the panel's Domain & SSL page. The API (user accountingplus) can only write one small request file; this agent accepts it
+    only from that user, only for the fixed list of actions above, validates the value again, and does the work with the same code as vip."""
+    request = DOMAIN_OPS / 'request.json'
+    result = {'ok': True, 'error': ''}
+    if request.exists():
+        info = request.stat()
+        owner = subprocess.run(['id', '-u', 'accountingplus'], capture_output=True, text=True).stdout.strip()
+        try:
+            if request.is_symlink() or str(info.st_uid) != owner or info.st_size > 4096:
+                raise Error('refused_request')
+            job = json.loads(request.read_text())
+            request.unlink()
+            action, value = job.get('action'), (job.get('value') or '').strip().lower()
+            result['id'], result['action'] = str(job.get('id', ''))[:40], action
+            if action not in PANEL_ACTIONS:
+                raise Error('unknown_action')
+            config = load()
+            if action == 'set_reserved':
+                set_reserved(config, value)
+            elif action == 'activate_reserved':
+                activate_reserved(config)
+            elif action == 'promote_reserved':
+                target = config.get('reserved_host') or config.get('backup_host')
+                if not target or not config.get('ssl'):
+                    raise Error('Promotion needs SSL and a reserved or backup domain.')
+                promote_to(config, target, bool(job.get('keep_old')))
+            elif action == 'set_backup':
+                set_backup_domain(config, value)
+            elif action == 'renew':
+                if not config.get('ssl'):
+                    raise Error('SSL is not enabled.')
+                run(['certbot', 'renew', '--cert-name', config['host']], timeout=900)          # certbot itself skips a certificate that is not yet due
+            elif action in {'autorenew_on', 'autorenew_off'}:
+                set_renewal(action == 'autorenew_on')
+        except (Error, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
+            result.update(ok=False, error=str(exc) if isinstance(exc, Error) else type(exc).__name__)
+            request.unlink(missing_ok=True)
+        result['at'] = dt.datetime.now(dt.timezone.utc).isoformat()
+        write(DOMAIN_OPS / 'result.json', json.dumps(result) + '\n', 0o644)
+    write(DOMAIN_OPS / 'status.json', json.dumps(domain_status(load())) + '\n', 0o644)
+
+
+def domain_agent_units():
+    script = '/usr/local/lib/accountingplus/accountingplus.py'
+    service = f"""[Unit]
+Description=AccountingPlus Domain & SSL agent (requests from the panel)
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {script} domain-agent
+"""
+    path = f"""[Unit]
+Description=AccountingPlus Domain & SSL request
+[Path]
+PathExists={DOMAIN_OPS}/request.json
+[Install]
+WantedBy=paths.target
+"""
+    timer = """[Unit]
+Description=AccountingPlus Domain & SSL status refresh
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=6h
+[Install]
+WantedBy=timers.target
+"""
+    return {DOMAIN_AGENT + '.service': service, DOMAIN_AGENT + '.path': path, DOMAIN_AGENT + '.timer': timer}
+
+
+def install_domain_agent():
+    DOMAIN_OPS.mkdir(exist_ok=True)
+    run(['chown', 'accountingplus:accountingplus', DOMAIN_OPS])
+    DOMAIN_OPS.chmod(0o755)
+    for name, content in domain_agent_units().items():
+        write(UNIT_DIR / name, content, 0o644)
+    run(['systemctl', 'daemon-reload'])
+    run(['systemctl', 'enable', '--now', DOMAIN_AGENT + '.path', DOMAIN_AGENT + '.timer'])
+
+
 MENU = (
     ('Panel Management', (('1', 'Update AccountingPlus'), ('2', 'Install Specific Version'), ('3', 'Check for Updates'),
                           ('4', 'Start Services'), ('5', 'Stop Services'), ('6', 'Restart Services'), ('7', 'Check Service Status'),
@@ -1839,11 +1958,13 @@ def manage(args):
         checksum = args.sha256 or input('Independently approved SHA-256: ').strip()
         acknowledge = args.ack_migration or input('Schema acknowledgement FROM:TO (empty if unchanged): ').strip()
         upgrade(config, archive, checksum, acknowledge)
+    elif action == 'domain-agent':
+        domain_agent()
     elif action == 'recover':
         recover(config, args.defer_ssl)
 
 
-COMMANDS = {'menu', 'status', 'url', 'start', 'stop', 'restart', 'domain', 'port', 'ssl', 'renew', 'password', 'recover',
+COMMANDS = {'domain-agent', 'menu', 'status', 'url', 'start', 'stop', 'restart', 'domain', 'port', 'ssl', 'renew', 'password', 'recover',
             'backup', 'restore', 'upgrade', 'logs', 'health', 'version'}
 
 
@@ -1868,10 +1989,17 @@ def main():
         os_check()
         # A host-wide advisory lock prevents concurrent installs/management operations.
         with open('/run/lock/accountingplus.lock', 'a') as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise Error('Another AccountingPlus administrative operation is running.') from None
+            for _attempt in range(60 if args.command == 'domain-agent' else 1):     # the panel's request waits up to 2 minutes for vip to finish
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    time.sleep(2)
+            else:
+                if args.command == 'domain-agent':
+                    (DOMAIN_OPS / 'request.json').unlink(missing_ok=True)
+                    write(DOMAIN_OPS / 'result.json', json.dumps({'ok': False, 'error': 'vip is open on the server; close it and try again'}) + '\n', 0o644)
+                raise Error('Another AccountingPlus administrative operation is running.')
             if args.command == 'install':
                 install(args.source, args.config_file)
             else:

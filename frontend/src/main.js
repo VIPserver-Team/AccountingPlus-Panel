@@ -75,6 +75,7 @@ const router = createRouter({
     { path: "/audit", component: Audit },
     { path: "/backups", component: Backups },
     { path: "/app-builder", component: () => import("./views/AppBuilder.vue") },
+    { path: "/domains", component: () => import("./views/DomainSsl.vue") },
     { path: "/import", component: Import },
     { path: "/telegram", component: Telegram },
     { path: "/account", component: Account },

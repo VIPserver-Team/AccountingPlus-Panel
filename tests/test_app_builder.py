@@ -74,3 +74,18 @@ def test_the_worker_brands_a_copy_of_the_kit_with_escaped_values(tmp_path):
     assert "ap_builder_logo" in (res / "mipmap-anydpi-v26/ic_launcher.xml").read_text()
     with pytest.raises(ValueError, match="job_invalid"):
         w.validate({"id": "20261224T000000-abcdef", "app_name": "a", "package": "com.x.y", "version_name": "1.0", "version_code": 1, "primary": "a.b; touch /tmp/x"})
+
+
+def test_the_panel_only_queues_a_fixed_validated_request_for_the_root_agent(tmp_path, monkeypatch):
+    from ng.api import domain_panel as dp
+    monkeypatch.setattr(dp, "OPS", tmp_path)
+    with pytest.raises(Denied):
+        dp.request(Agent(), "renew", dp.DomainRequest())
+    for action, value, code in (("rm -rf", "", "unknown_action"), ("set_reserved", "x.example.com; reboot", "domain_invalid")):
+        with pytest.raises(ValueError, match=code):
+            dp.request(Owner(), action, dp.DomainRequest(value=value))
+    dp.request(Owner(), "set_reserved", dp.DomainRequest(value="Spare.Example.org"))
+    assert json.loads((tmp_path / "request.json").read_text())["value"] == "spare.example.org"
+    with pytest.raises(ValueError, match="domain_request_pending"):
+        dp.request(Owner(), "renew", dp.DomainRequest())
+    assert dp.view(Owner())["pending"] is True

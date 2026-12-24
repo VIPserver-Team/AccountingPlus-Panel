@@ -1297,6 +1297,8 @@ def create_app(database_url: str, radius_token: str, secret_store=None,
         if not x_ng_radius_token or not hmac.compare_digest(x_ng_radius_token, app.state.radius_token):
             raise HTTPException(status_code=401, detail="unauthenticated")
 
+    from ng.api.domain_panel import register as register_domains
+    register_domains(app, actor, _guard)
     from ng.business.routes import register as register_business
     register_business(app, actor, _guard, write_access)
     from ng.agency.routes import register as register_agency

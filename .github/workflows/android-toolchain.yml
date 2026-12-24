@@ -32,15 +32,14 @@ jobs:
           set +o pipefail
           yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
           set -o pipefail
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0" | tail -3
-          ls "$ANDROID_HOME/platforms"
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"      # the Android Gradle plugin installs the exact platform it needs (licenses accepted)
       - name: Build a test APK from the kit (fills the Gradle cache)
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_21_X64" GRADLE_USER_HOME="$RUNNER_TEMP/gradle-home"
           cd "$RUNNER_TEMP/kit"
           chmod +x gradlew
-          ./gradlew --no-daemon -q :app:assembleProdRelease -PprebuiltNative="$RUNNER_TEMP/kit/native" -PbuiltInServers=false \
+          ./gradlew --no-daemon --console=plain :app:assembleProdRelease -PprebuiltNative="$RUNNER_TEMP/kit/native" -PbuiltInServers=false \
             -PappPackage=net.example.accountingplus -PappVersionName=1.0.0 -PappVersionCode=1 -PaccountingUrl=https://panel.example.com \
             -PaccountingBackupUrl=https://reserve.example.com
           find app/build/outputs/apk -name '*.apk' -exec ls -la {} \;
@@ -62,7 +61,8 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           mkdir -p tc/sdk && cp -a "$ANDROID_HOME/licenses" "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" tc/sdk/
-          find tc/sdk/platforms -mindepth 1 -maxdepth 1 ! -name android-37 -exec rm -rf {} +
+          find tc/sdk/platforms -mindepth 1 -maxdepth 1 ! -name 'android-37*' -exec rm -rf {} +
+          ls tc/sdk/platforms tc/sdk/build-tools
           find tc/sdk/build-tools -mindepth 1 -maxdepth 1 ! -name '3[5-9]*' -exec rm -rf {} +       # whatever the Android Gradle plugin picked is 35 or newer
           mkdir -p tc/gradle-home/caches && cp -a gradle-home/wrapper tc/gradle-home/ && cp -a gradle-home/caches/modules-2 tc/gradle-home/caches/
           rm -rf tc/gradle-home/caches/modules-2/*.lock tc/gradle-home/caches/modules-2/gc.properties
